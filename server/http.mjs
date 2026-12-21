@@ -98,6 +98,20 @@ export async function handleApi(core, runtime, req, res) {
     match = pathname.match(/^\/api\/scenes\/([^/]+)\/fork$/)
     if (match && method === 'POST') return json(res, 201, await core.forkScene(user.id, match[1], input))
 
+    if (pathname === '/api/community/members' && method === 'GET') {
+      const following = new Set(core.db.follows.filter(f => f.userId === user.id).map(f => f.targetId))
+      return json(res, 200, core.db.users.map(({id, name, bio}) => ({ id, name, bio: bio || '', followed: following.has(id) })))
+    }
+    if (pathname === '/api/community/me' && method === 'PATCH') return json(res, 200, await core.updateBio(user.id, input.bio))
+    match = pathname.match(/^\/api\/community\/profiles\/([^/]+)$/)
+    if (match && method === 'GET') return json(res, 200, core.profile(user.id, match[1]))
+    match = pathname.match(/^\/api\/community\/profiles\/([^/]+)\/follow$/)
+    if (match && method === 'PUT') return json(res, 200, await core.setFollow(user.id, match[1], input.active))
+    match = pathname.match(/^\/api\/community\/([^/]+)\/like$/)
+    if (match && method === 'PUT') return json(res, 200, await core.setLike(user.id, match[1], input.commentId, input.active))
+    if (pathname === '/api/community/inbox' && method === 'GET') return json(res, 200, core.inbox(user.id))
+    if (pathname === '/api/community/unread' && method === 'GET') return json(res, 200, { count: core.db.notifications.filter(n => n.userId === user.id && !n.readAt).length })
+    if (pathname === '/api/community/read' && method === 'POST') return json(res, 200, await core.readInbox(user.id, input.ids))
     if (pathname === '/api/community' && method === 'GET') return json(res, 200, core.publications(user.id))
     if (pathname === '/api/community/publish-scene' && method === 'POST') return json(res, 201, await core.publishScene(user.id, input.sceneId, input))
     if (pathname === '/api/community/preview-run' && method === 'POST') return json(res, 200, core.previewReplay(user.id, input.runId))
@@ -116,7 +130,7 @@ export async function handleApi(core, runtime, req, res) {
     match = pathname.match(/^\/api\/community\/([^/]+)\/favorite$/)
     if (match && method === 'POST') return json(res, 200, await core.toggleFavorite(user.id, match[1]))
     match = pathname.match(/^\/api\/community\/([^/]+)\/comment$/)
-    if (match && method === 'POST') return json(res, 201, await core.addComment(user.id, match[1], input.text))
+    if (match && method === 'POST') return json(res, 201, await core.addComment(user.id, match[1], input.text, input.replyTo))
     match = pathname.match(/^\/api\/community\/([^/]+)\/withdraw$/)
     if (match && method === 'POST') return json(res, 200, await core.withdrawPublication(user.id, match[1]))
 

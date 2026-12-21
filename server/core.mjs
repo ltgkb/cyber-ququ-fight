@@ -68,7 +68,7 @@ function decryptApiKey(key, payload) {
   } catch { throw new Error('连接密钥解密失败，请确认 .commons-key 与数据库来自同一备份') }
 }
 function initialDb() {
-  return { schemaVersion: 1, users: [], sessions: [], connections: [], scenes: [], runs: [], projects: [], publications: [], favorites: [], comments: [], reports: [], grants: [] }
+  return { schemaVersion: 1, users: [], sessions: [], connections: [], scenes: [], runs: [], projects: [], follows: [], likes: [], notifications: [], publications: [], favorites: [], comments: [], reports: [], grants: [] }
 }
 function publicConnection(c) {
   const { apiKey, apiKeyEncrypted, ...safe } = c
@@ -506,7 +506,95 @@ export class Core {
     this.projectEvent(project, 'cursor.synced', cursor.name, { version: cursor.version }); await this.save()
     return clone(project)
   }
+  profile(viewer, userId) {
+    const user = this.db.users.find(u => u.id === userId)
+    if (!user) fail(404, 'NO_PROFILE', '成员不存在')
+    const names = new Map(this.db.users.map(u => [u.id, { id: u.id, name: u.name }]))
+    const followers = [], following = []
+    for (const f of this.db.follows) {
+      if (f.targetId === userId) followers.push(names.get(f.userId))
+      if (f.userId === userId) following.push(names.get(f.targetId))
+    }
+    const works = this.publications(viewer).filter(p => p.userId === userId && p.status === 'published')
+    return { id: user.id, name: user.name, bio: user.bio || '', createdAt: user.createdAt,
+      followers, following, followed: followers.some(u => u.id === viewer), works,
+      likes: works.reduce((n, p) => n + p.likeCount, 0) }
+  }
+  async updateBio(userId, bio) {
+    if (typeof bio !== 'string' || bio.length > 160) fail(400, 'BAD_BIO', '简介最多 160 字')
+    this.db.users.find(u => u.id === userId).bio = bio.trim()
+    await this.save()
+    return this.profile(userId, userId)
+  }
+  // Store references only. Hidden content must never survive in an inbox preview.
+  signal(userId, actorId, type, publicationId = null, commentId = null) {
+    if (userId === actorId) return
+    this.db.notifications.push({ id: id('msg'), userId, actorId, type, publicationId, commentId, createdAt: now(), readAt: null })
+  }
+  inbox(userId) {
+    const users = new Map(this.db.users.map(u => [u.id, u.name]))
+    const pubs = new Map(this.db.publications.filter(p => p.status === 'published').map(p => [p.id, p.title]))
+    const comments = new Map(this.db.comments.filter(c => c.status === 'visible').map(c => [c.id, c.content]))
+    return this.db.notifications.filter(n => n.userId === userId && (!n.publicationId || pubs.has(n.publicationId)) &&
+      (!n.commentId || comments.has(n.commentId))).reverse().map(n => ({
+        ...n, actor: users.get(n.actorId), title: pubs.get(n.publicationId), excerpt: comments.get(n.commentId)?.slice(0, 100)
+      }))
+  }
+  async readInbox(userId, ids) {
+    if (!Array.isArray(ids)) fail(400, 'BAD_IDS', '请选择要标记的通知')
+    const selected = new Set(ids)
+    for (const n of this.db.notifications) if (n.userId === userId && selected.has(n.id) && !n.readAt) n.readAt = now()
+    await this.save()
+    return { ok: true }
+  }
+  async setFollow(userId, targetId, active) {
+    if (targetId === userId || typeof active !== 'boolean') fail(400, 'INVALID_FOLLOW', '不能关注自己或请求无效')
+    if (!this.db.users.some(u => u.id === targetId)) fail(404, 'NO_PROFILE', '成员不存在')
+    const index = this.db.follows.findIndex(f => f.userId === userId && f.targetId === targetId)
+    if (active && index < 0) {
+      this.db.follows.push({ userId, targetId, createdAt: now() })
+      this.signal(targetId, userId, 'follow')
+    } else if (!active && index >= 0) {
+      this.db.follows.splice(index, 1)
+      this.db.notifications = this.db.notifications.filter(n => !(n.type === 'follow' && n.actorId === userId && n.userId === targetId))
+    } else return { active }
+    await this.save()
+    return { active }
+  }
+  async setLike(userId, publicationId, commentId, active) {
+    const pub = this.db.publications.find(p => p.id === publicationId && p.status === 'published')
+    if (!pub) fail(404, 'NO_PUBLICATION', '作品已不可见')
+    if (typeof active !== 'boolean') fail(400, 'BAD_LIKE', '点赞状态无效')
+    const target = commentId == null ? pub : this.db.comments.find(c => c.id === commentId && c.publicationId === pub.id && c.status === 'visible')
+    if (!target) fail(404, 'NO_COMMENT', '评论已不可见')
+    const index = this.db.likes.findIndex(l => l.userId === userId && l.targetId === target.id)
+    if (active && index < 0) {
+      this.db.likes.push({ userId, targetId: target.id, createdAt: now() })
+      this.signal(target.userId, userId, 'like', publicationId, commentId)
+    } else if (!active && index >= 0) {
+      this.db.likes.splice(index, 1)
+      this.db.notifications = this.db.notifications.filter(n => !(n.type === 'like' && n.actorId === userId && (n.commentId || n.publicationId) === target.id))
+    } else return { active }
+    await this.save()
+    return { active }
+  }
+  likeStats(userId) {
+    const stats = new Map()
+    for (const l of this.db.likes) {
+      const item = stats.get(l.targetId) || { liked: false, likeCount: 0 }
+      item.likeCount++
+      if (l.userId === userId) item.liked = true
+      stats.set(l.targetId, item)
+    }
+    return targetId => stats.get(targetId) || { liked: false, likeCount: 0 }
+  }
+  published(pub) {
+    this.db.publications.push(pub)
+    for (const f of this.db.follows) if (f.targetId === pub.userId) this.signal(f.userId, pub.userId, 'publish', pub.id)
+  }
   publications(userId) {
+    const likes = this.likeStats(userId)
+    const following = new Set(this.db.follows.filter(f => f.userId === userId).map(f => f.targetId))
     const counts = new Map(), favorites = new Set()
     function increment(id, field) {
       const item = counts.get(id) || { favoriteCount: 0, commentCount: 0 }
@@ -520,14 +608,16 @@ export class Core {
     for (const c of this.db.comments) if (c.status === 'visible') increment(c.publicationId, 'commentCount')
     return this.db.publications.filter(p => p.status === 'published' || p.userId === userId)
       .map(({content, ...meta}) => ({
-        ...clone(meta), favorite: favorites.has(meta.id), favoriteCount: 0, commentCount: 0, ...counts.get(meta.id)
+        debateTopic: meta.kind === 'replay' && meta.sceneKind === 'debate' ? content.topic : undefined,
+        ...clone(meta), ...likes(meta.id), following: following.has(meta.userId), favorite: favorites.has(meta.id), favoriteCount: 0, commentCount: 0, ...counts.get(meta.id)
       })).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
   }
   publication(userId, publicationId) {
     const pub = this.db.publications.find(p => p.id === publicationId && (p.status === 'published' || p.userId === userId))
     if (!pub) fail(404, 'PUBLICATION_NOT_FOUND', '公开内容不存在、已撤回或无权访问')
-    return { ...clone(pub), content: pub.kind === 'scene' ? publicScene(pub.content) : publicReplay(pub.content), favorite: this.db.favorites.some(f => f.userId === userId && f.publicationId === pub.id), favoriteCount: this.db.favorites.filter(f => f.publicationId === pub.id).length,
-      comments: this.db.comments.filter(c => c.publicationId === pub.id && c.status === 'visible').map(c => ({ ...clone(c), content: safeText(c.content, 2000) })) }
+    const likes = this.likeStats(userId)
+    return { ...clone(pub), ...likes(pub.id), content: pub.kind === 'scene' ? publicScene(pub.content) : publicReplay(pub.content), favorite: this.db.favorites.some(f => f.userId === userId && f.publicationId === pub.id), favoriteCount: this.db.favorites.filter(f => f.publicationId === pub.id).length,
+      comments: this.db.comments.filter(c => c.publicationId === pub.id && c.status === 'visible').map(c => ({ ...clone(c), ...likes(c.id), content: safeText(c.content, 2000) })) }
   }
   async publishScene(userId, sceneId, input) {
     if (input.confirm !== true) fail(400, 'PUBLISH_CONFIRMATION_REQUIRED', '发布前必须预览并明确确认公开范围')
@@ -538,7 +628,7 @@ export class Core {
       title: safeText(input.title || source.name, 100), summary: safeText(input.summary || source.description, 1000), category: source.category, sceneKind: source.kind,
       tags: Array.isArray(input.tags) ? input.tags.map(t => safeText(t, 30)).filter(Boolean).slice(0, 8) : [source.category],
       license: safeText(input.license, 80) || 'unspecified', changelog: safeText(input.changelog, 2000), content, status: 'published', createdAt: now(), updatedAt: now() }
-    this.db.publications.push(pub); await this.save(); return clone(pub)
+    this.published(pub); await this.save(); return clone(pub)
   }
   previewReplay(userId, runId) {
     const run = this.run(userId, runId)
@@ -556,7 +646,7 @@ export class Core {
       title: safeText(input.title || original.topic, 100), summary: safeText(input.summary || `${original.sceneName} · 独立脱敏公开回放`, 1000), category: original.sceneName, sceneKind: original.kind,
       tags: Array.isArray(input.tags) ? input.tags.map(t => safeText(t, 30)).filter(Boolean).slice(0, 8) : [original.sceneName],
       license: 'replay-view-only', changelog: '独立公开快照；撤回不影响他人已下载副本。', content, status: 'published', createdAt: now(), updatedAt: now() }
-    this.db.publications.push(pub); await this.save(); return clone(pub)
+    this.published(pub); await this.save(); return clone(pub)
   }
   async withdrawPublication(userId, publicationId) {
     const pub = this.requireUser(userId, this.db.publications.find(p => p.id === publicationId), '发布内容')
@@ -582,11 +672,19 @@ export class Core {
     if (index >= 0) this.db.favorites.splice(index, 1); else this.db.favorites.push({ userId, publicationId, createdAt: now() })
     await this.save(); return { favorite: index < 0 }
   }
-  async addComment(userId, publicationId, text) {
-    if (!this.db.publications.some(p => p.id === publicationId && p.status === 'published')) fail(404, 'PUBLICATION_NOT_FOUND', '公开内容不存在')
-    const content = safeText(text, 2000); if (!content) fail(400, 'EMPTY_COMMENT', '评论不能为空')
-    const comment = { id: id('cmt'), publicationId, userId, author: this.db.users.find(u => u.id === userId).name, content, status: 'visible', createdAt: now() }
-    this.db.comments.push(comment); await this.save(); return clone(comment)
+  async addComment(userId, publicationId, text, replyTo = null) {
+    const pub = this.db.publications.find(p => p.id === publicationId && p.status === 'published')
+    if (!pub) fail(404, 'PUBLICATION_NOT_FOUND', '公开内容不存在')
+    if (typeof text !== 'string' || !text.trim() || text.length > 2000) fail(400, 'EMPTY_COMMENT', '评论不能为空且最多 2000 字')
+    const parent = replyTo == null ? null : this.db.comments.find(c => c.id === replyTo && c.publicationId === publicationId && c.status === 'visible')
+    if (replyTo != null && !parent) fail(404, 'NO_PARENT', '原评论已不可见或不属于该作品')
+    const comment = { id: id('cmt'), publicationId, userId, author: this.db.users.find(u => u.id === userId).name,
+      content: text.trim(), replyTo, status: 'visible', createdAt: now() }
+    this.db.comments.push(comment)
+    if (parent) this.signal(parent.userId, userId, 'reply', publicationId, comment.id)
+    if (parent?.userId !== pub.userId) this.signal(pub.userId, userId, 'comment', publicationId, comment.id)
+    await this.save()
+    return clone(comment)
   }
   async reportContent(userId, input) {
     const reason = safeText(input.reason, 1500); if (!reason) fail(400, 'EMPTY_REPORT', '请填写举报原因')
@@ -608,6 +706,8 @@ export class Core {
   closeReports(targetId, status) {
     const ids = new Set([targetId])
     for (const c of this.db.comments) if (c.publicationId === targetId) ids.add(c.id)
+    this.db.likes = this.db.likes.filter(l => !ids.has(l.targetId))
+    this.db.notifications = this.db.notifications.filter(n => !ids.has(n.publicationId) && !ids.has(n.commentId))
     for (const r of this.db.reports) {
       if (r.status === 'open' && ids.has(r.targetId)) Object.assign(r, { status, resolvedAt: now() })
     }

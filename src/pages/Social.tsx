@@ -1,0 +1,184 @@
+import { topics } from '@/lib/challenges'
+import { useEffect, useState } from 'react'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
+import { Bell, CheckCheck, ArrowUpRight, Swords, Shuffle, ThumbsUp } from 'lucide-react'
+import { api, patch, post, put } from '@/lib/api'
+import { useStore, time } from '@/store'
+import { Empty, PageTitle, Spinner, Modal } from '@/components/UI'
+
+type Member = { id: string; name: string }
+type ProfileData = Member & {
+  bio: string; followers: Member[]; following: Member[]; works: any[]
+  followed: boolean; likes: number; createdAt: string
+}
+type Notice = {
+  id: string; actor: string; actorId: string; publicationId?: string; commentId?: string
+  title?: string; excerpt?: string; type: string; createdAt: string; readAt?: string
+}
+
+export function MailLink() {
+  const { user } = useStore()
+  const [count, setCount] = useState(0)
+  useEffect(() => {
+    let active = true, version = 0
+    async function check() {
+      if (document.hidden) return
+      const current = ++version
+      try {
+        const data = await api('/community/unread')
+        if (active && current === version) setCount(data.count)
+      } catch { /* Retry after focus or on the next interval. */ }
+    }
+    check()
+    const timer = window.setInterval(check, 20000)
+    window.addEventListener('inbox-change', check)
+    window.addEventListener('focus', check)
+    return () => {
+      active = false
+      clearInterval(timer)
+      window.removeEventListener('inbox-change', check)
+      window.removeEventListener('focus', check)
+    }
+  }, [user.id])
+  return <Link className="mail-link" to="/inbox" aria-label={`消息通知，${count} 条未读`}><Bell size={18} /><span>消息通知</span>{count > 0 && <b>{count > 99 ? '99+' : count}</b>}</Link>
+}
+
+export function Directory() {
+  const { user, notify } = useStore()
+  const [members, setMembers] = useState<(Member & {bio:string; followed:boolean})[] | null>(null)
+  const [query, setQuery] = useState('')
+  async function open() {
+    try {
+      setQuery('')
+      setMembers(await api('/community/members'))
+    } catch (e: any) { notify(e.message, 'error') }
+  }
+  const list = members?.filter(m => m.name.toLowerCase().includes(query.trim().toLowerCase())) || []
+  return <>
+    <button className="btn secondary" onClick={open}>社区成员</button>
+    {members && <Modal title="社区成员" onClose={() => setMembers(null)}>
+      <input aria-label="搜索成员" placeholder="搜索成员名称" value={query} onChange={e => setQuery(e.target.value)} />
+      {!list.length && <p className="modal-copy">没有匹配的成员</p>}
+      {list.map(m => <Link key={m.id} className="social-row" to={'/people/' + m.id}>
+        <div><strong>{m.name}</strong><small>{m.bio}</small></div>
+        <small>{m.id === user.id ? '我' : m.followed ? '已关注' : '查看主页'}</small>
+      </Link>)}
+    </Modal>}
+  </>
+}
+
+export function Profile() {
+  const { id } = useParams()
+  const { user, notify, refresh } = useStore()
+  const [profile, setProfile] = useState<ProfileData>()
+  const [tab, setTab] = useState('works'), [draft, setDraft] = useState<string | null>(null)
+  const [error, setError] = useState(''), [busy, setBusy] = useState(false)
+  const path = '/community/profiles/' + id
+  useEffect(() => {
+    let live = true
+    setTab('works'); setDraft(null); setError('')
+    api(path).then(p => { if (live) setProfile(p) }).catch(e => { if (live) setError(e.message) })
+    return () => { live = false }
+  }, [path])
+  if (error) return <Empty title={error} text="请检查主页地址" action={<Link to="/discover">返回社区</Link>} />
+  if (!profile || profile.id !== id) return <Spinner />
+  const isMe = user.id === id
+  async function save() {
+    if (!profile) return
+    setBusy(true)
+    try {
+      if (isMe) {
+        setProfile(await patch('/community/me', { bio: draft }))
+        setDraft(null); notify('简介已更新')
+      } else {
+        await put(path + '/follow', { active: !profile.followed })
+        setProfile(await api(path))
+        await refresh()
+      }
+    } catch (e: any) { notify(e.message, 'error') } finally { setBusy(false) }
+  }
+  const people = tab === 'following' ? profile.following : profile.followers
+  return <section className="social-page">
+    <Link className="social-back" to="/discover">← 发现 / 社区</Link>
+    <div className="profile-head">
+      <div className="profile-initial">{Array.from(profile.name)[0]}</div>
+      <div><h1>{profile.name}</h1><small>{profile.createdAt.slice(0,10)} 加入 · 作品获赞 {profile.likes}</small></div>
+      {isMe ? <button className="btn secondary" onClick={() => setDraft(profile.bio)}>编辑简介</button>
+        : <button className={profile.followed ? 'btn secondary' : 'btn acid'} disabled={busy} onClick={save}>{profile.followed ? '取消关注' : '关注'}</button>}
+      {draft === null ? <p>{profile.bio || '还没有填写个人简介'}</p> : <div className="bio-editor">
+        <textarea aria-label="个人简介" rows={3} maxLength={160} value={draft} onChange={e => setDraft(e.target.value)} />
+        <small>实例内可见 · {draft.length}/160</small>
+        <button disabled={busy} className="btn secondary" onClick={() => setDraft(null)}>取消</button>
+        <button disabled={busy} className="btn acid" onClick={save}>保存简介</button>
+      </div>}
+    </div>
+    <div className="segmented">{[['works','公开作品',profile.works.length],['following','关注',profile.following.length],['followers','粉丝',profile.followers.length]].map(([key,label,n]) =>
+      <button key={key} className={tab === key ? 'active' : ''} onClick={() => setTab(String(key))}>{label} {n}</button>)}</div>
+    {tab === 'works' ? profile.works.length ? profile.works.map(p => <Link key={p.id} className="social-row" to={'/discover?pub=' + p.id}>
+      <div><strong>{p.title}</strong><small>{p.kind === 'scene' ? '场景' : '回放'} · {p.likeCount} 赞 · {p.commentCount} 条评论</small></div><ArrowUpRight size={18} />
+    </Link>) : <Empty title="还没有公开作品" text="公开的场景和回放会展示在这里。" /> :
+      people.length ? people.map(person => <Link key={person.id} className="social-row" to={'/people/' + person.id}>{person.name}<ArrowUpRight size={18}/></Link>) :
+      <Empty title={tab === 'following' ? '暂未关注其他作者' : '暂时还没有粉丝'} text="从社区作品或评论点击作者名，即可访问主页。" />}
+  </section>
+}
+
+const phrases: Record<string,string> = { follow: '关注了你', publish: '发布了新作品', comment: '评论了你的作品', reply: '回复了你', like: '赞了你的作品' }
+export function Inbox() {
+  const { notify } = useStore(), navigate = useNavigate()
+  const [items, setItems] = useState<Notice[]>([]), [unreadOnly, setUnreadOnly] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    let active = true
+    async function load() {
+      if (document.hidden) return
+      try {
+        const list = await api('/community/inbox')
+        if (active) { setError(''); setItems(list); window.dispatchEvent(new Event('inbox-change')) }
+      } catch (e: any) { if (active) setError(e.message) }
+      finally { if (active) setLoading(false) }
+    }
+    load()
+    const timer = setInterval(load, 20000)
+    window.addEventListener('focus', load)
+    return () => { active = false; clearInterval(timer); window.removeEventListener('focus', load) }
+  }, [notify])
+  const unread = items.filter(n => !n.readAt), list = unreadOnly ? unread : items
+  async function read(item?: Notice) {
+    const ids = item ? [item.id] : unread.map(n => n.id)
+    try {
+      if (!item?.readAt) await post('/community/read', { ids })
+      setItems(old => old.map(n => ids.includes(n.id) ? { ...n, readAt: 'read' } : n))
+      window.dispatchEvent(new Event('inbox-change'))
+      if (item) navigate(item.publicationId ? '/discover?pub=' + item.publicationId + (item.commentId ? '&comment=' + item.commentId : '') : '/people/' + item.actorId)
+    } catch (e: any) { notify(e.message, 'error') }
+  }
+  return <section className="social-page">
+    <PageTitle eyebrow="COMMUNITY / INBOX" title="消息通知" description={`${unread.length} 条未读 · 打开消息查看原文`} actions={<button className="btn secondary" disabled={!unread.length} onClick={() => read()}><CheckCheck size={16}/>全部已读</button>} />
+    <div className="segmented"><button className={!unreadOnly ? 'active' : ''} onClick={() => setUnreadOnly(false)}>全部</button><button className={unreadOnly ? 'active' : ''} onClick={() => setUnreadOnly(true)}>未读</button></div>
+    {error && <p role="alert">消息加载失败，稍后自动重试。{error}</p>}
+    {loading ? <Spinner/> : error && !items.length ? null : !list.length ? <Empty title={unreadOnly ? '消息都读完了' : '暂无消息'} text="关注、点赞、评论、回复和关注作者的新作品会出现在这里。" action={<Link to="/discover" className="btn secondary">去社区看看</Link>} /> :
+      list.map(n => <button key={n.id} className={'social-row ' + (!n.readAt ? 'is-new' : '')} onClick={() => read(n)}>
+        <div><strong>{n.actor} {n.type === 'like' && n.commentId ? '赞了你的评论' : phrases[n.type]}</strong>
+          {n.title && <small>《{n.title}》</small>}{n.excerpt && <p>{n.excerpt}</p>}</div><small>{time(n.createdAt)}</small>
+      </button>)}
+  </section>
+}
+
+export function Challenge({ works, open }: { works: any[]; open: (id:string) => void }) {
+  const today = Math.floor(Date.now() / 86400000) % topics.length
+  const [params] = useSearchParams()
+  const selected = Number(params.get('challenge'))
+  const fromRun = params.has('challenge') && !!topics[selected]
+  const [index, change] = useState(fromRun ? selected : today)
+  const matches = works.filter(w => w.status === 'published' && w.kind === 'replay' && w.sceneKind === 'debate' && w.debateTopic === topics[index][0])
+    .sort((a,b) => b.likeCount - a.likeCount)
+  return <section className="challenge">
+    <div className="challenge-top"><span><Swords size={16}/> {index === today ? '每日辩题' : '灵感题库'} · 0{index + 1} / 0{topics.length}</span>
+      <button onClick={() => change((index + 1) % topics.length)}><Shuffle size={14}/> 换一题</button></div>
+    <h2>{topics[index][0]}</h2>
+    <div className="challenge-foot"><p>完成后自愿公开回放，保留原辩题即可加入同题榜。</p><Link className="btn acid" to={'/debate/new?challenge=' + index}>接受挑战 <ArrowUpRight size={16}/></Link></div>
+    {matches.length > 0 && <details open={fromRun || undefined}><summary>同题榜 · {matches.length} 场公开回放</summary>
+      {matches.map((w,i) => <button key={w.id} onClick={() => open(w.id)}>#{i+1}　{w.author} · {time(w.createdAt)} <ThumbsUp size={13}/> {w.likeCount}</button>)}</details>}
+  </section>
+}

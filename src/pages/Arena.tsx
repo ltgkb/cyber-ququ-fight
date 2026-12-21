@@ -1,3 +1,4 @@
+import { topics } from '@/lib/challenges'
 import { useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { Plus, Search, Swords, ArrowRight, SlidersHorizontal, Bot, User, Clock3, Coins, ShieldCheck } from 'lucide-react'
@@ -17,7 +18,8 @@ export function Arena() {
 export function NewDebate() {
   const { scenes, connections, refresh, notify } = useStore(), navigate = useNavigate(), [params] = useSearchParams()
   const debateScenes = scenes.filter(s => s.kind === 'debate')
-  const [form, setForm] = useState({ sceneId: params.get('scene') || debateScenes[0]?.id, topic: '人工智能辅助学习应当成为中小学课堂的常规工具', proPosition: 'AI 辅助学习能扩大个性化反馈的覆盖范围', conPosition: 'AI 辅助学习会削弱学生独立思考和核验能力', mode: 'ai', humanSeat: 'pro1', maxCalls: 18, maxMinutes: 30 })
+  const challenge = params.has('challenge') ? topics[Number(params.get('challenge'))] : null
+  const [form, setForm] = useState({ sceneId: params.get('scene') || debateScenes[0]?.id, topic: challenge?.[0] || '人工智能辅助学习应当成为中小学课堂的常规工具', proPosition: challenge?.[1] || 'AI 辅助学习能扩大个性化反馈的覆盖范围', conPosition: challenge?.[2] || 'AI 辅助学习会削弱学生独立思考和核验能力', mode: 'ai', humanSeat: 'pro1', maxCalls: 18, maxMinutes: 30 })
   const [teams, setTeams] = useState({ pro: 'mock', con: 'mock', judge: 'mock' }), [notes, setNotes] = useState({ pro: '', con: '' })
   const [busy, setBusy] = useState(false), [error, setError] = useState('')
   const scene = useMemo(() => scenes.find(s => s.id === form.sceneId) || debateScenes[0], [form.sceneId, scenes])
