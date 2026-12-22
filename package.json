@@ -12,7 +12,8 @@
     "verify": "node scripts/verify-app.mjs",
     "verify:extended": "node scripts/verify-extended.mjs",
     "verify:social": "node scripts/verify-social.mjs",
-    "verify:all": "npm run verify && npm run verify:extended && npm run verify:social"
+    "verify:duels": "node scripts/verify-duels.mjs",
+    "verify:all": "npm run verify && npm run verify:extended && npm run verify:social && npm run verify:duels"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.17.3",

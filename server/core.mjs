@@ -68,7 +68,7 @@ function decryptApiKey(key, payload) {
   } catch { throw new Error('连接密钥解密失败，请确认 .commons-key 与数据库来自同一备份') }
 }
 function initialDb() {
-  return { schemaVersion: 1, users: [], sessions: [], connections: [], scenes: [], runs: [], projects: [], follows: [], likes: [], notifications: [], publications: [], favorites: [], comments: [], reports: [], grants: [] }
+  return { schemaVersion: 1, users: [], sessions: [], connections: [], scenes: [], runs: [], projects: [], duels: [], follows: [], likes: [], notifications: [], publications: [], favorites: [], comments: [], reports: [], grants: [] }
 }
 function publicConnection(c) {
   const { apiKey, apiKeyEncrypted, ...safe } = c
@@ -532,12 +532,13 @@ export class Core {
     this.db.notifications.push({ id: id('msg'), userId, actorId, type, publicationId, commentId, createdAt: now(), readAt: null })
   }
   inbox(userId) {
+    const duels = new Map(this.db.duels.filter(d => d.status !== 'removed').map(d => [d.id, d.topic]))
     const users = new Map(this.db.users.map(u => [u.id, u.name]))
     const pubs = new Map(this.db.publications.filter(p => p.status === 'published').map(p => [p.id, p.title]))
     const comments = new Map(this.db.comments.filter(c => c.status === 'visible').map(c => [c.id, c.content]))
     return this.db.notifications.filter(n => n.userId === userId && (!n.publicationId || pubs.has(n.publicationId)) &&
       (!n.commentId || comments.has(n.commentId))).reverse().map(n => ({
-        ...n, actor: users.get(n.actorId), title: pubs.get(n.publicationId), excerpt: comments.get(n.commentId)?.slice(0, 100)
+        ...n, actor: users.get(n.actorId) || '社区擂台', title: n.duelId ? duels.get(n.duelId) : pubs.get(n.publicationId), excerpt: comments.get(n.commentId)?.slice(0, 100)
       }))
   }
   async readInbox(userId, ids) {
@@ -688,11 +689,12 @@ export class Core {
   }
   async reportContent(userId, input) {
     const reason = safeText(input.reason, 1500); if (!reason) fail(400, 'EMPTY_REPORT', '请填写举报原因')
-    const targetType = ['scene', 'replay', 'comment', 'account'].includes(input.targetType) ? input.targetType : 'scene'
+    const targetType = ['scene', 'replay', 'comment', 'account', 'duel'].includes(input.targetType) ? input.targetType : 'scene'
     const targetId = safeText(input.targetId, 100)
     if (!targetId) fail(400, 'INVALID_REPORT_TARGET', '举报对象不能为空')
     let exists = false
     if (['scene', 'replay'].includes(targetType)) exists = this.db.publications.some(p => p.id === targetId && p.kind === targetType && p.status === 'published')
+    else if (targetType === 'duel') exists = this.db.duels.some(d => d.id === targetId && d.status !== 'removed')
     else if (targetType === 'comment') {
       const comment = this.db.comments.find(c => c.id === targetId && c.status === 'visible')
       exists = Boolean(comment && this.db.publications.some(p => p.id === comment.publicationId && p.status === 'published'))
@@ -722,9 +724,11 @@ export class Core {
   }
   reports(userId) {
     const owner = this.db.users.some(u => u.id === userId && u.role === 'owner')
+    const duels = new Map(this.db.duels.filter(d => d.status !== 'removed').map(d => [d.id,d.topic]))
     const pubs = new Map(this.db.publications.map(p => [p.id, p]))
     const comments = new Map(this.db.comments.map(c => [c.id, c]))
     return this.db.reports.filter(r => owner || r.userId === userId).map(r => {
+      if (r.targetType === 'duel') return { ...clone(r), duelId: duels.has(r.targetId) ? r.targetId : null, title: duels.get(r.targetId) || '擂台已下架' }
       const comment = comments.get(r.targetId)
       const pub = pubs.get(comment?.publicationId || r.targetId)
       const visible = pub?.status === 'published'
@@ -732,11 +736,20 @@ export class Core {
         excerpt: visible && comment?.status === 'visible' ? comment.content : '' }
     }).reverse()
   }
+  removeDuel(userId, duelId) {
+    this.requireOwner(userId)
+    const duel = this.db.duels.find(d => d.id === duelId && d.status !== 'removed')
+    if (!duel) fail(404, 'MISSING_DUEL', '擂台不存在或已下架')
+    Object.assign(duel, {status:'removed', deadline:null, removedAt:Date.now()})
+    this.db.notifications = this.db.notifications.filter(n => n.duelId !== duelId)
+    this.closeReports(duelId, 'removed')
+  }
   async resolveReport(userId, reportId, decision) {
     this.requireOwner(userId)
     const report = this.db.reports.find(r => r.id === reportId && r.status === 'open')
     if (!report) fail(409, 'REPORT_CLOSED', '举报不存在或已处理')
-    if (decision === 'remove' && report.targetType !== 'account') {
+    if (decision === 'remove' && report.targetType === 'duel') this.removeDuel(userId,report.targetId)
+    else if (decision === 'remove' && report.targetType !== 'account') {
       const target = report.targetType === 'comment' ? this.db.comments.find(c => c.id === report.targetId)
         : this.db.publications.find(p => p.id === report.targetId)
       if (!target || !['visible', 'published'].includes(target.status)) fail(409, 'UNAVAILABLE', '内容已不可见')

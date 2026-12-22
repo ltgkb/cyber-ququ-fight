@@ -80,7 +80,7 @@ try {
   await click(page, '关闭')
   await click(page, '换一题')
   const topic = await page.locator('.challenge h2').innerText()
-  await link(page, '接受挑战')
+  await link(page, 'AI 练习')
   await page.waitForURL('**/debate/new?challenge=*')
   assert(await page.locator('.new-debate textarea').first().inputValue() === topic, '挑战辩题未带入')
   await member.goto(url + '/discover')

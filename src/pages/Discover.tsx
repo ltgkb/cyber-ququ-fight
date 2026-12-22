@@ -152,10 +152,11 @@ export default function Discover() {
         {r.excerpt && <blockquote>{r.excerpt}</blockquote>}
         <p>{r.reason}</p><small>{time(r.createdAt)}</small>
         <div className="modal-actions">
+          {r.duelId && <Link className="btn secondary" to={'/duels/'+r.duelId}>查看擂台</Link>}
           {r.publicationId && <button className="btn secondary" onClick={() => { setReports(null); openPublication(r.publicationId) }}>查看原文</button>}
           {owner && r.status === 'open' && <>
             <button className="btn secondary" disabled={busy} onClick={() => moderate(r.id, 'dismiss')}>驳回</button>
-            {r.targetType !== 'account' && <button className="btn danger" disabled={busy} onClick={() => moderate(r.id, 'remove')}>{r.targetType === 'comment' ? '下架评论' : '下架作品'}</button>}
+            {r.targetType !== 'account' && <button className="btn danger" disabled={busy} onClick={() => moderate(r.id, 'remove')}>{r.targetType === 'comment' ? '下架评论' : r.targetType === 'duel' ? '下架擂台' : '下架作品'}</button>}
           </>}
         </div>
       </article>)}

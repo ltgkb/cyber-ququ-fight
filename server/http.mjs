@@ -1,3 +1,4 @@
+import { Duels } from './duels.mjs'
 import { Core, HttpError } from './core.mjs'
 import { Runtime } from './runtime.mjs'
 import { testProvider } from './providers.mjs'
@@ -75,6 +76,14 @@ export async function handleApi(core, runtime, req, res) {
     if (!user) throw new HttpError(401, 'UNAUTHORIZED', '请先登录')
     const input = ['POST', 'PUT', 'PATCH'].includes(method) ? await body(req) : {}
 
+    if (pathname.startsWith('/api/duels') || ['/api/community/inbox','/api/community/unread'].includes(pathname)) {
+      const arena = new Duels(core)
+      await arena.sweep()
+      if (pathname === '/api/duels' && method === 'POST') return json(res,201,await arena.create(user.id,input))
+      const route = pathname.match(/^\/api\/duels(?:\/(duel_[a-f0-9-]+)(?:\/([a-z]+))?)?$/)
+      if (route && !route[2] && method === 'GET') return json(res,200,arena.view(user.id,route[1]))
+      if (route?.[2] && method === 'POST') return json(res,200,await arena.act(user.id,route[1],route[2],input))
+    }
     if (pathname === '/api/bootstrap' && method === 'GET') {
       return json(res, 200, { user, connections: core.connections(user.id), scenes: core.scenes(user.id), runs: core.runs(user.id), projects: core.projects(user.id), publications: core.publications(user.id), grants: core.grants(user.id) })
     }

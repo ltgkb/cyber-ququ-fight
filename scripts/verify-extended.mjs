@@ -117,7 +117,8 @@ try {
 
   await page.setViewportSize({ width: 375, height: 812 }); await page.goto(`http://127.0.0.1:${port}/discover`)
   await page.getByRole('navigation', { name: '全部功能导航' }).waitFor({ state: 'visible' })
-  assert(await page.locator('.mobile-nav a').count() === 8, '手机导航缺少功能入口')
+  const mobileRoutes = await page.locator('.mobile-nav a').evaluateAll(links => links.map(a => a.pathname))
+  assert(['/','/discover','/duels','/arena','/practice','/world','/projects','/studio','/connections'].every(route => mobileRoutes.includes(route)), '手机导航缺少功能入口')
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), '发现页手机横向溢出')
   await page.screenshot({ path: path.join(shots, '11-discover-mobile.png'), fullPage: true })
   assert(errors.length === 0, `控制台错误：${errors.join('\n')}`)

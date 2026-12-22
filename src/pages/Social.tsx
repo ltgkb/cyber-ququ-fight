@@ -12,7 +12,7 @@ type ProfileData = Member & {
   followed: boolean; likes: number; createdAt: string
 }
 type Notice = {
-  id: string; actor: string; actorId: string; publicationId?: string; commentId?: string
+  id: string; duelId?: string; actor: string; actorId: string; publicationId?: string; commentId?: string
   title?: string; excerpt?: string; type: string; createdAt: string; readAt?: string
 }
 
@@ -105,6 +105,7 @@ export function Profile() {
       <div><h1>{profile.name}</h1><small>{profile.createdAt.slice(0,10)} 加入 · 作品获赞 {profile.likes}</small></div>
       {isMe ? <button className="btn secondary" onClick={() => setDraft(profile.bio)}>编辑简介</button>
         : <button className={profile.followed ? 'btn secondary' : 'btn acid'} disabled={busy} onClick={save}>{profile.followed ? '取消关注' : '关注'}</button>}
+      {!isMe && <Link className="author-link" style={{gridColumn:'1/-1'}} to={'/duels?invite='+profile.id}><Swords size={15}/>邀请应战</Link>}
       {draft === null ? <p>{profile.bio || '还没有填写个人简介'}</p> : <div className="bio-editor">
         <textarea aria-label="个人简介" rows={3} maxLength={160} value={draft} onChange={e => setDraft(e.target.value)} />
         <small>实例内可见 · {draft.length}/160</small>
@@ -122,7 +123,10 @@ export function Profile() {
   </section>
 }
 
-const phrases: Record<string,string> = { follow: '关注了你', publish: '发布了新作品', comment: '评论了你的作品', reply: '回复了你', like: '赞了你的作品' }
+const phrases: Record<string,string> = {
+  duelInvite: '邀请你应战', duelAccept: '已应战，轮到你立论', duelDecline: '婉拒了挑战', duelCancel: '已撤销邀请',
+  duelTurn: '已发言，轮到你了', duelVoting: '已进入观众投票', duelResult: '已出赛果，去复盘', duelExpired: '挑战已超时', duelNote: '提交了赛后复盘',
+  follow: '关注了你', publish: '发布了新作品', comment: '评论了你的作品', reply: '回复了你', like: '赞了你的作品' }
 export function Inbox() {
   const { notify } = useStore(), navigate = useNavigate()
   const [items, setItems] = useState<Notice[]>([]), [unreadOnly, setUnreadOnly] = useState(false)
@@ -150,7 +154,7 @@ export function Inbox() {
       if (!item?.readAt) await post('/community/read', { ids })
       setItems(old => old.map(n => ids.includes(n.id) ? { ...n, readAt: 'read' } : n))
       window.dispatchEvent(new Event('inbox-change'))
-      if (item) navigate(item.publicationId ? '/discover?pub=' + item.publicationId + (item.commentId ? '&comment=' + item.commentId : '') : '/people/' + item.actorId)
+      if (item) navigate(item.duelId ? '/duels/' + item.duelId : item.publicationId ? '/discover?pub=' + item.publicationId + (item.commentId ? '&comment=' + item.commentId : '') : '/people/' + item.actorId)
     } catch (e: any) { notify(e.message, 'error') }
   }
   return <section className="social-page">
@@ -174,10 +178,10 @@ export function Challenge({ works, open }: { works: any[]; open: (id:string) => 
   const matches = works.filter(w => w.status === 'published' && w.kind === 'replay' && w.sceneKind === 'debate' && w.debateTopic === topics[index][0])
     .sort((a,b) => b.likeCount - a.likeCount)
   return <section className="challenge">
-    <div className="challenge-top"><span><Swords size={16}/> {index === today ? '每日辩题' : '灵感题库'} · 0{index + 1} / 0{topics.length}</span>
+    <div className="challenge-top"><Link to="/duels" className="author-link">社区擂台 ↗</Link><span><Swords size={16}/> {index === today ? '每日辩题' : '灵感题库'} · 0{index + 1} / 0{topics.length}</span>
       <button onClick={() => change((index + 1) % topics.length)}><Shuffle size={14}/> 换一题</button></div>
     <h2>{topics[index][0]}</h2>
-    <div className="challenge-foot"><p>完成后自愿公开回放，保留原辩题即可加入同题榜。</p><Link className="btn acid" to={'/debate/new?challenge=' + index}>接受挑战 <ArrowUpRight size={16}/></Link></div>
+    <div className="challenge-foot"><p>邀人打三轮文字辩论，或用 AI 练习后公开回放。</p><Link className="btn acid" to={'/duels?topic=' + index}>用此题开擂 <Swords size={16}/></Link><Link className="btn secondary" to={'/debate/new?challenge=' + index}>AI 练习 <ArrowUpRight size={16}/></Link></div>
     {matches.length > 0 && <details open={fromRun || undefined}><summary>同题榜 · {matches.length} 场公开回放</summary>
       {matches.map((w,i) => <button key={w.id} onClick={() => open(w.id)}>#{i+1}　{w.author} · {time(w.createdAt)} <ThumbsUp size={13}/> {w.likeCount}</button>)}</details>}
   </section>
