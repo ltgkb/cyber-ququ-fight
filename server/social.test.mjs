@@ -9,8 +9,8 @@ async function fixture(t) {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'commons-social-'))
   const core = await new Core(dir).init()
   t.after(async () => { await core.writeQueue; await rm(dir, { recursive: true, force: true }) })
-  const a = (await core.setup('作者甲', 'test123')).user.id
-  const join = async name => (await core.join(name, 'test123', (await core.invite(a)).code)).user.id
+  const a = (await core.setup('作者甲', 'test1234567')).user.id
+  const join = async name => (await core.join(name, 'test1234567', (await core.invite(a)).code)).user.id
   const b = await join('成员乙'), c = await join('成员丙')
   const publish = user => core.publishScene(user, 'scene.debate.v01', { confirm: true, author: '假冒作者' })
   return { core, dir, a, b, c, publish }

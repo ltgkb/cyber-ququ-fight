@@ -9,7 +9,7 @@ import { commitSpecial } from './special.mjs'
 
 async function fixture() {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'commons-extended-'))
-  const core = await new Core(dir).init(), { user } = await core.setup('扩展验收员', 'secret1')
+  const core = await new Core(dir).init(), { user } = await core.setup('扩展验收员', 'secret12345')
   const runtime = new Runtime(core, { tickDelay: 0, mockDelay: 0 })
   return { dir, core, user, runtime }
 }
@@ -286,10 +286,10 @@ test('邀请单次生效，成员资源隔离，快照来源持久化，举报�
   const core = f.core, owner = f.user.id
   try {
     const { code } = await core.invite(owner)
-    await assert.rejects(core.join(f.user.name, 'abc123', code), /占用/)
-    const member = (await core.join('参与者', 'abc123', code)).user
+    await assert.rejects(core.join(f.user.name, 'abc1234567', code), /占用/)
+    const member = (await core.join('参与者', 'abc1234567', code)).user
     assert.equal(member.role, 'member')
-    await assert.rejects(core.join('另一个人', 'abc123', code), /邀请码/)
+    await assert.rejects(core.join('另一个人', 'abc1234567', code), /邀请码/)
     await assert.rejects(core.invite(member.id), /负责人/)
     assert.equal(core.connection(member.id, 'mock').userId, member.id)
     const pub = await core.publishScene(owner, 'scene.debate.v01', { confirm: true, license: 'MIT', author: 'fake' })

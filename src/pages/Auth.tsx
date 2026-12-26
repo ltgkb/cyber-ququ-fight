@@ -26,7 +26,7 @@ export default function Auth({ needsSetup, onLogin }: { needsSetup: boolean; onL
         <h2>{needsSetup ? '初始化本地空间' : joining ? '加入社区' : '进入你的工作台'}</h2>
         <p>{needsSetup ? '创建唯一的本地负责人账号。没有默认密码，数据仅存储在此部署中。' : joining ? '输入负责人提供的一次性邀请码，设置自己的账号和密码。' : '使用负责人或成员账号登录。'}</p>
         <label className="field"><span>{needsSetup ? '负责人名称' : '账号名称'}</span><input autoFocus value={name} onChange={e => setName(e.target.value)} placeholder="例如：上官" minLength={2} required /></label>
-        <label className="field"><span>密码</span><input type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="至少 6 个字符" minLength={6} required /></label>
+        <label className="field"><span>密码</span><input type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="至少 10 个字符" minLength={10} required /></label>
         {joining && <label className="field"><span>邀请码</span><input value={code} onChange={e => setCode(e.target.value)} required /></label>}
         {error && <div className="form-error">{error}</div>}
         <button className="btn primary full" disabled={busy}>{busy ? <Spinner label="正在验证" /> : <>{needsSetup ? '创建并进入' : joining ? '注册并进入' : '登录'}<ArrowRight size={17} /></>}</button>

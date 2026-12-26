@@ -40,11 +40,17 @@ export class Duels {
     const winner = pro === con ? 'draw' : pro > con ? 'pro' : 'con'
     const repeated = this.db.duels.some(other => other !== d && other.result?.ranked && samePair(d,other)
       && Math.floor(other.endedAt / day) === Math.floor(at / day))
-    const ranked = !!d.votes.length && !repeated
+    const minVotes = Math.min(3, Math.max(1, this.db.users.length - 3))
+    const enoughVotes = d.votes.length >= minVotes
+    const todayPoints = uid => this.db.duels.filter(o => o !== d && o.result?.ranked &&
+      Math.floor(o.endedAt / day) === Math.floor(at / day))
+      .reduce((sum, o) => sum + (o.pro === uid ? o.result.proPoints : o.con === uid ? o.result.conPoints : 0), 0)
+    const dailyCapped = todayPoints(d.pro) >= 12 || todayPoints(d.con) >= 12
+    const ranked = enoughVotes && !repeated && !dailyCapped
     const points = side => !ranked ? 0 : winner === side ? 3 : winner === 'draw' ? 1 : 0
     const highlights = [0,1,2].map(round => d.votes.filter(v => v.round === round).length)
     d.result = { pro, con, winner, ranked, highlights, proPoints: points('pro'), conPoints: points('con'),
-      reason: !d.votes.length ? '无人投票' : repeated ? '今日同组已计分' : '' }
+      reason: !d.votes.length ? '无人投票' : !enoughVotes ? `投票人数不足 ${minVotes} 人，不计分` : repeated ? '今日同组已计分' : dailyCapped ? '今日积分已达上限' : '' }
     this.broadcast(d, 'duelResult')
   }
   async sweep() {
@@ -68,6 +74,10 @@ export class Duels {
     if (invitee) check(invitee !== uid && this.db.users.some(u => u.id === invitee), '不能邀请自己或不存在的成员',400)
     const pending = this.db.duels.filter(d => d.status === 'open' && d.pro === uid)
     check(pending.length < 5, '最多同时发起五场待应战的挑战')
+    const active = this.db.duels.filter(d => ['open', 'live', 'voting'].includes(d.status) && players(d).includes(uid))
+    check(active.length < 10, '同时进行的擂台已达上限（10 场）')
+    const createdToday = this.db.duels.filter(d => d.pro === uid && Math.floor(d.createdAt / day) === Math.floor(this.clock() / day))
+    check(createdToday.length < 20, '今日发起擂台已达上限（20 场）')
     check(!pending.some(d => d.topic === topic && d.invitee === invitee), '已经发起相同挑战')
     const time = this.clock()
     const d = { id: 'duel_' + randomUUID(), topic, pro: uid, con: null, invitee, minutes,
@@ -96,6 +106,8 @@ export class Duels {
     } else if (action === 'accept') {
       check(d.status === 'open', '挑战已关闭或已有人应战')
       check(uid !== d.pro && (!d.invitee || d.invitee === uid), '你不能应战此场',403)
+      const active = this.db.duels.filter(o => ['open', 'live', 'voting'].includes(o.status) && players(o).includes(uid))
+      check(active.length < 10, '同时进行的擂台已达上限（10 场）')
       d.con = uid
       d.status = 'live'
       d.deadline = time + day

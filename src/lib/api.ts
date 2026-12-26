@@ -22,12 +22,9 @@ export async function api<T = any>(path: string, options: RequestInit = {}): Pro
 export const post = <T = any>(path: string, body: any = {}) => api<T>(path, { method: 'POST', body: JSON.stringify(body) })
 export const patch = <T = any>(path: string, body: any = {}) => api<T>(path, { method: 'PATCH', body: JSON.stringify(body) })
 export const put = <T = any>(path: string, body: any = {}) => api<T>(path, { method: 'PUT', body: JSON.stringify(body) })
-export function download(path: string) {
-  const anchor = document.createElement('a'); anchor.href = `/api${path}`; anchor.click()
-}
 export function downloadText(name: string, value: any, markdown = false) {
   const content = typeof value === 'string' ? value : JSON.stringify(value, null, 2)
   const url = URL.createObjectURL(new Blob([content], { type: markdown ? 'text/markdown' : 'application/json' }))
-  const anchor = document.createElement('a'); anchor.href = url; anchor.download = name; anchor.click()
+  const anchor = document.createElement('a'); anchor.href = url; anchor.download = name.replace(/[^\w\u4e00-\u9fff.-]+/g, '_').slice(0, 120) || 'download'; anchor.click()
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }

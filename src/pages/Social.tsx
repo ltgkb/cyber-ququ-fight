@@ -5,11 +5,12 @@ import { Bell, CheckCheck, ArrowUpRight, Swords, Shuffle, ThumbsUp } from 'lucid
 import { api, patch, post, put } from '@/lib/api'
 import { useStore, time } from '@/store'
 import { Empty, PageTitle, Spinner, Modal } from '@/components/UI'
+import Radar from '@/components/Radar'
 
 type Member = { id: string; name: string }
 type ProfileData = Member & {
   bio: string; followers: Member[]; following: Member[]; works: any[]
-  followed: boolean; likes: number; createdAt: string
+  followed: boolean; likes: number; createdAt: string; crickets?: any[]; achievements?: any[]
 }
 type Notice = {
   id: string; duelId?: string; actor: string; actorId: string; publicationId?: string; commentId?: string
@@ -69,7 +70,7 @@ export function Directory() {
 
 export function Profile() {
   const { id } = useParams()
-  const { user, notify, refresh } = useStore()
+  const { user, notify, refresh, logout } = useStore()
   const [profile, setProfile] = useState<ProfileData>()
   const [tab, setTab] = useState('works'), [draft, setDraft] = useState<string | null>(null)
   const [error, setError] = useState(''), [busy, setBusy] = useState(false)
@@ -103,7 +104,20 @@ export function Profile() {
     <div className="profile-head">
       <div className="profile-initial">{Array.from(profile.name)[0]}</div>
       <div><h1>{profile.name}</h1><small>{profile.createdAt.slice(0,10)} 加入 · 作品获赞 {profile.likes}</small></div>
-      {isMe ? <button className="btn secondary" onClick={() => setDraft(profile.bio)}>编辑简介</button>
+      {isMe ? <span style={{display:'flex',gap:8,flexWrap:'wrap'}}>
+        <button className="btn secondary" onClick={() => setDraft(profile.bio)}>编辑简介</button>
+        <button className="btn secondary" onClick={async () => {
+          const currentPassword = window.prompt('输入当前密码'); if (!currentPassword) return
+          const newPassword = window.prompt('输入新密码（10–128 个字符）'); if (!newPassword) return
+          try { await post('/auth/change-password', { currentPassword, newPassword }); notify('密码已修改，其他设备已退出') }
+          catch (e: any) { notify(e.message, 'error') }
+        }}>修改密码</button>
+        <button className="btn secondary" onClick={async () => {
+          if (!window.confirm('退出所有设备上的登录？')) return
+          try { await post('/auth/logout-all'); await logout() } catch (e: any) { notify(e.message, 'error') }
+        }}>退出所有设备</button>
+        <button className="btn secondary" onClick={() => void logout()}>退出登录</button>
+      </span>
         : <button className={profile.followed ? 'btn secondary' : 'btn acid'} disabled={busy} onClick={save}>{profile.followed ? '取消关注' : '关注'}</button>}
       {!isMe && <Link className="author-link" style={{gridColumn:'1/-1'}} to={'/duels?invite='+profile.id}><Swords size={15}/>邀请应战</Link>}
       {draft === null ? <p>{profile.bio || '还没有填写个人简介'}</p> : <div className="bio-editor">
@@ -113,6 +127,29 @@ export function Profile() {
         <button disabled={busy} className="btn acid" onClick={save}>保存简介</button>
       </div>}
     </div>
+    {(profile.achievements?.length ?? 0) > 0 && <section className="panel" style={{ padding: 18, margin: '18px 0' }}>
+      <h2 style={{ marginTop: 0 }}>合作徽章</h2>
+      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+        {(profile.achievements || []).map((a: any) => <div key={a.id} style={{ border: '1px solid #6b5a1e', background: '#211c0d', borderRadius: 8, padding: '10px 14px' }}>
+          <b style={{ color: '#ffd43b' }}>🏆 {a.label}</b>
+          <div><small>{a.description} · 获得 {a.count} 次 · 首次 {String(a.firstAt).slice(0, 10)}</small></div>
+        </div>)}
+      </div>
+    </section>}
+    {(profile.crickets?.length ?? 0) > 0 && <section className="panel" style={{ padding: 18, margin: '18px 0' }}>
+      <h2 style={{ marginTop: 0 }}>{isMe ? '我的蛐蛐' : '他的蛐蛐'}</h2>
+      <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', alignItems: 'flex-start' }}>
+        <div style={{ flex: '1 1 260px', display: 'grid', gap: 8 }}>
+          {profile.crickets!.map((c: any) => <Link key={c.id} className="social-row" to={`/crickets/${c.id}`}>
+            <span><strong>{c.name}</strong><small> {c.personalityLabel} · {c.rank.label} · {c.rating} 分 · {c.stats.wins}胜/{c.stats.draws}平/{c.stats.losses}负</small></span>
+            <ArrowUpRight size={18} /></Link>)}
+          <small className="muted">雷达图为最高分蛐蛐的六维能力画像（EMA 累计）；辩位提示词仅本人可见，不在此展示。</small>
+        </div>
+        {profile.crickets![0]?.ability?.values
+          ? <Radar series={[{ label: profile.crickets![0].name, color: profile.crickets![0].color || '#b6f09c', values: profile.crickets![0].ability.values }]} size={230} />
+          : <Empty title="还没有能力数据" text="打完第一场 4v4 后，这里会出现六维雷达图。" />}
+      </div>
+    </section>}
     <div className="segmented">{[['works','公开作品',profile.works.length],['following','关注',profile.following.length],['followers','粉丝',profile.followers.length]].map(([key,label,n]) =>
       <button key={key} className={tab === key ? 'active' : ''} onClick={() => setTab(String(key))}>{label} {n}</button>)}</div>
     {tab === 'works' ? profile.works.length ? profile.works.map(p => <Link key={p.id} className="social-row" to={'/discover?pub=' + p.id}>

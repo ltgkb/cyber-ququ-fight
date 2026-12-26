@@ -17,13 +17,13 @@ try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } })
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()) }); page.on('pageerror', e => errors.push(String(e)))
   await page.goto(`http://127.0.0.1:${port}`)
-  await page.getByLabel('负责人名称').fill('全量验收员'); await page.getByLabel('密码').fill('test123'); await page.getByRole('button', { name: '创建并进入' }).click()
+  await page.getByLabel('负责人名称').fill('全量验收员'); await page.getByLabel('密码').fill('test1234567'); await page.getByRole('button', { name: '创建并进入' }).click()
 
   const url = 'http://127.0.0.1:' + port
   const click = (view, name) => view.getByRole('button', { name, exact: true }).click()
   const link = (view, name) => view.getByRole('link', { name, exact: true }).click()
   page.setDefaultTimeout(5500)
-  await page.getByRole('heading', { name: '赛博斗蛐蛐，五种玩法直接开跑。' }).waitFor()
+  await page.getByRole('link', { name: '用此题开擂' }).waitFor()
   const code = (await (await page.request.post(url + '/api/community/invite')).json()).code
   const member = await browser.newPage({ viewport: { width: 390, height: 844 } })
   member.setDefaultTimeout(5500)
@@ -31,7 +31,7 @@ try {
   await member.goto(url + '/discover')
   await click(member, '使用邀请码加入')
   await member.getByLabel('账号名称').fill('社区成员')
-  await member.getByLabel('密码').fill('test123')
+  await member.getByLabel('密码').fill('test1234567')
   await member.getByLabel('邀请码', { exact: true }).fill(code)
   await click(member, '注册并进入')
   await link(member, '我的主页')

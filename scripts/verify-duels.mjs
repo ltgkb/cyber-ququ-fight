@@ -17,20 +17,20 @@ try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } })
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()) }); page.on('pageerror', e => errors.push(String(e)))
   await page.goto(`http://127.0.0.1:${port}`)
-  await page.getByLabel('负责人名称').fill('全量验收员'); await page.getByLabel('密码').fill('test123'); await page.getByRole('button', { name: '创建并进入' }).click()
+  await page.getByLabel('负责人名称').fill('全量验收员'); await page.getByLabel('密码').fill('test1234567'); await page.getByRole('button', { name: '创建并进入' }).click()
 
   const url = 'http://127.0.0.1:' + port
   const click = (view, name) => view.getByRole('button', { name, exact: true }).click()
   const link = (view, name) => view.getByRole('link', { name, exact: true }).click()
   page.setDefaultTimeout(5500)
-  await page.getByRole('heading', { name: '赛博斗蛐蛐，五种玩法直接开跑。' }).waitFor()
+  await page.getByRole('link', { name: '用此题开擂' }).waitFor()
 
   const join = async (name, width) => {
     const code = (await (await page.request.post(url + '/api/community/invite')).json()).code
     const view = await browser.newPage({viewport:{width,height:850}})
     view.setDefaultTimeout(6500)
     view.on('pageerror', e => errors.push(String(e)))
-    const joined = await view.request.post(url + '/api/auth/join',{data:{name,password:'test123',code}})
+    const joined = await view.request.post(url + '/api/auth/join',{data:{name,password:'test1234567',code}})
     assert(joined.ok(),'加入失败')
     return view
   }

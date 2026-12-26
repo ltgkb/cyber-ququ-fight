@@ -103,6 +103,7 @@ function Lobby() {
   const visible = data?.matches.filter(d => filter==='all' ? active(d) || d.status==='finished'
     : filter==='mine' ? involved(d,user.id) : filter==='invite' ? d.invitee===user.id && d.status==='open' : d.status===filter)
   const invitations = data?.matches.filter(d=>d.invitee===user.id && d.status==='open').length || 0
+  useEffect(() => { if (window.location.hash === '#ranking') document.getElementById('ranking')?.scrollIntoView({ behavior: 'smooth' }) }, [data])
   return <>
     <PageTitle eyebrow="COMMUNITY / DUELS" title="社区擂台" description="三轮文字交锋，观众投票定胜负。选一个对手，或公开招募反方。" actions={<button className="btn acid" onClick={()=>setParams({new:'1'})}><Plus size={16}/>发起挑战</button>} />
     <div className="duel-layout"><div>
@@ -119,10 +120,10 @@ function Lobby() {
       {error && <p role="alert">{error}</p>}
       {!data && !error ? <Spinner/> : visible?.length ? visible.map(d=>
         <Link className="duel-card" key={d.id} to={'/duels/'+d.id}>
-          <div className="duel-line"><State match={d}/><small>{d.invitee===user.id && d.status==='open' ? '邀请你应战' : d.status==='live' ? rounds[Math.floor(d.turns/2)] + ' · ' + (d[current(d)]===user.id ? '轮到你了' : labels[current(d)]) : d.result ? <ResultLabel result={d.result}/> : d.status==='voting' ? d.voteCount+' 人已投' : d.invitee ? '定向邀请' : '公开挑战'}</small></div>
+          <div className="duel-line"><State match={d}/><small>{d.invitee===user.id && d.status==='open' ? '邀请你应战' : d.status==='live' ? rounds[Math.floor(d.turns/2)] + ' · ' + (d[current(d)]===user.id ? '轮到你了' : labels[current(d)]) : d.result ? <ResultLabel result={d.result}/> : d.status==='voting' ? d.voteCount+' 人已投 · 去投票 →' : d.invitee ? '定向邀请' : '公开挑战'}</small></div>
           <h3>{d.topic}</h3><div className="duel-line"><span className="duel-pro">{d.proName}</span><small>VS</small><span className="duel-con">{d.conName || '等待对手'}</span><ArrowUpRight size={16}/></div>
         </Link>) : !error && <Empty title="这里还没有对局" text="你可以自己出题，也可以选用每日辩题。" action={<button className="btn secondary" onClick={()=>setParams({new:'1'})}>我要出题</button>}/>}
-    </div><aside className="duel-board">
+    </div><aside className="duel-board" id="ranking">
       <h2><Trophy size={19}/> 积分排行榜</h2>
       <small>按总分、胜场排序 · 胜 / 平 / 负</small>
       {data?.ranking.length ? data.ranking.map((r,i)=><Link key={r.userId} to={'/people/'+r.userId} className="score-row">
@@ -184,7 +185,7 @@ function Room({id}:{id:string}) {
           {d.invitee && <button className="btn secondary" disabled={busy} onClick={()=>act('decline')}>婉拒邀请</button>}</> : <p>定向邀请中，开赛后可围观。</p>}</div>
       </>}
       {playing && <p>{rounds[Math.floor(d.turns/2)]} · {canSpeak ? '轮到你发言' : '等待'+labels[current(d)]+'发言'}　{d.turns}/6</p>}
-      {voting && <p><Users size={15}/> 已有 {d.voteCount} 人投票 · {side ? '选手不参与投票' : d.myVote ? '你已投给'+labels[d.myVote] : '阅读下方交锋后投票'}</p>}
+      {voting && <p><Users size={15}/> 已有 {d.voteCount} 人投票 · {side ? '选手不参与投票' : d.myVote ? '你已投给'+labels[d.myVote] : '阅读下方交锋后投票'}{!side && !d.myVote && <> <a className="core-cta" href="#vote">直接去投票 ↓</a></>}</p>}
       {review && <div className="duel-verdict"><h2><ResultLabel result={review}/></h2>
         <p>{review.ranked ? '正方 +'+review.proPoints+' 分　反方 +'+review.conPoints+' 分' : review.reason+'，本场不计分'}</p>
         {review.pro + review.con > 0 && <div className="duel-meter"><i style={{width:(100*review.pro/(review.pro+review.con)||0)+'%'}}/></div>}
@@ -199,7 +200,7 @@ function Room({id}:{id:string}) {
         <div className="duel-line"><strong className={'duel-'+s.side}>{labels[s.side]} · {s.side==='pro'?d.proName:d.conName}</strong><small>{stamp(s.at)}</small></div><p>{s.text}</p>
       </article>)}</div>
     </section>)}
-    {voting && !side && !d.myVote && <section className="duel-stage">
+    {voting && !side && !d.myVote && <section className="duel-stage" id="vote">
       <h2>哪一方更有说服力？</h2><p>每人一票，投出后不可更改。结算前不展示双方票数。</p>
       <Field label="最有说服力的回合（选填）"><select value={round} onChange={e=>setRound(e.target.value)}>
         <option value="">不标记</option>{rounds.map((label,i)=><option key={label} value={i}>{label}</option>)}
@@ -214,6 +215,7 @@ function Room({id}:{id:string}) {
     </form>}
     <div className="duel-line">
       {review && side && <Link className="btn secondary" to={'/duels?invite='+opponent+'&again='+encodeURIComponent(d.topic)}>再战一场</Link>}
+      {review && !side && <><Link className="btn acid" to={'/duels?again='+encodeURIComponent(d.topic)}>我也开一擂</Link><Link className="btn secondary" to="/duels?new=1">换题开擂</Link></>}
       {user.role!=='owner' && <button disabled={busy} className="btn danger-ghost" onClick={()=>setReason('')}>举报擂台</button>}
       {reason!==null && <Modal title="举报擂台" onClose={()=>setReason(null)}>
         <Field label="举报原因"><textarea value={reason} onChange={e=>setReason(e.target.value)} maxLength={1500} rows={4}/></Field>

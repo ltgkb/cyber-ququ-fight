@@ -1,0 +1,26 @@
+.prompt-privacy{display:flex;gap:10px;align-items:flex-start;border:1px solid #374936;background:linear-gradient(115deg,#1c281b,#101d22 78%);border-radius:12px;padding:16px 18px;margin:0 0 18px;line-height:1.7}
+.prompt-privacy svg{flex:none;margin-top:3px;color:var(--acid,#b6f09c)}
+.prompt-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:16px}
+.prompt-card{display:flex;flex-direction:column;gap:10px;padding:18px}
+.prompt-card header{display:flex;align-items:center;justify-content:space-between}
+.prompt-role{display:inline-flex;align-items:center;gap:8px;font-weight:700}
+.prompt-source{font-size:11px;padding:3px 9px;border-radius:999px;border:1px solid var(--line,#2a323c);color:var(--muted,#9aa7b4)}
+.prompt-source.custom{border-color:#52653e;color:var(--acid,#b6f09c);background:#1a2318}
+.prompt-task{margin:0;color:var(--muted,#9aa7b4);font-size:13px;line-height:1.6}
+.prompt-card textarea{width:100%;box-sizing:border-box;resize:vertical;line-height:1.7;font:inherit}
+.prompt-card footer{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.prompt-count{font-size:12px;color:var(--muted,#9aa7b4)}
+.prompt-count.over{color:#e5484d;font-weight:700}
+.prompt-actions{display:inline-flex;gap:8px}
+.prompt-note{display:flex;gap:10px;align-items:flex-start;margin-top:18px;color:var(--muted,#9aa7b4);line-height:1.7;font-size:13px}
+.prompt-note svg{flex:none;margin-top:3px}
+@media(max-width:640px){.prompt-grid{grid-template-columns:1fr}}
+.prompt-plan-tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:0 0 14px}
+.prompt-plan-tab{display:flex;flex-direction:column;gap:4px;align-items:flex-start;text-align:left;padding:14px 16px;border-radius:12px;border:1px solid var(--line,#2a323c);background:transparent;color:inherit;cursor:pointer;font:inherit}
+.prompt-plan-tab small{color:var(--muted,#9aa7b4);font-size:12px;line-height:1.5}
+.prompt-plan-tab.active{border-color:#52653e;background:#1a2318}
+.prompt-plan-tab.active b{color:var(--acid,#b6f09c)}
+.prompt-plan-intro{display:flex;gap:10px;align-items:flex-start;padding:14px 18px;margin:0 0 16px;line-height:1.7}
+.prompt-plan-intro span{color:var(--muted,#9aa7b4)}
+.prompt-judge-note{margin:0;font-size:13px;line-height:1.65;border:1px solid #4a4232;background:#221e14;border-radius:9px;padding:10px 12px}
+@media(max-width:760px){.prompt-plan-tabs{grid-template-columns:1fr}}

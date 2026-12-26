@@ -1,0 +1,23 @@
+# AI Commons · 赛博斗蛐蛐
+# 启动：docker compose up -d --build，然后打开 http://127.0.0.1:4173
+# 安全：端口默认只映射到宿主机回环地址。改成对外暴露前，先读 README 的安全说明，
+# 公网部署必须放在 HTTPS 反向代理之后，并设置 AI_COMMONS_COOKIE_SECURE=1。
+services:
+  ai-commons:
+    build: .
+    container_name: ai-commons
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:4173:4173"
+    volumes:
+      - ai-commons-data:/data
+    environment:
+      # 全部可选变量见 .env.example；取消注释后按需修改
+      # AI_COMMONS_COOKIE_SECURE: "1"        # HTTPS 反代后开启
+      # AI_COMMONS_ALLOW_PRIVATE_PROVIDERS: "1"  # 允许成员配置内网模型接口（慎开）
+      # AI_COMMONS_MAX_RUNNING_PER_USER: "2"
+      # AI_COMMONS_MAX_RUNNING: "4"
+      # AI_COMMONS_DAILY_CALL_LIMIT: "1000"
+
+volumes:
+  ai-commons-data:

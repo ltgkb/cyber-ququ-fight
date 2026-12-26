@@ -9,7 +9,7 @@ import { Runtime } from './runtime.mjs'
 async function fixture() {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'commons-test-'))
   const core = await new Core(dir).init()
-  const { user } = await core.setup('测试负责人', 'secret1')
+  const { user } = await core.setup('测试负责人', 'secret12345')
   const runtime = new Runtime(core, { tickDelay: 0, mockDelay: 0 })
   return { dir, core, user, runtime }
 }
@@ -25,7 +25,7 @@ test('首次初始化无默认凭据，登录与密钥脱敏有效', async () =>
   try {
     assert.equal(f.core.needsSetup(), false)
     assert.equal(f.core.userForToken('bad-token'), null)
-    const { user, token } = await f.core.login('测试负责人', 'secret1')
+    const { user, token } = await f.core.login('测试负责人', 'secret12345')
     assert.equal(user.role, 'owner'); assert.ok(f.core.userForToken(token))
     const c = await f.core.addConnection(user.id, { name: '私密接口', provider: 'openai', baseUrl: 'https://example.com/v1', model: 'test', apiKey: 'sk-secret' })
     assert.equal(c.apiKey, undefined); assert.equal(c.apiKeyEncrypted, undefined); assert.equal(c.hasApiKey, true)
@@ -125,9 +125,9 @@ test('真人重复提交不重复调度，暂停后立即恢复不会丢失新�
     assert.equal(done.status, 'completed')
     assert.equal(done.turnIndex, 15)
     assert.equal(done.events.filter(e => e.type === 'speech' && e.actor !== 'judge').length, 14)
-    assert.equal(done.events.filter(e => e.type === 'speech' && e.actor === 'pro1').length, 3)
+    assert.equal(done.events.filter(e => e.type === 'speech' && e.actor === 'pro1').length, 2) // 4v4 赛程：一辩立论 + 自由交锋
     assert.equal(done.events.filter(e => e.type === 'speech' && e.actor === 'pro1')[0].payload.text, '只应提交一次的真人立论。')
-    assert.equal(done.usage.calls, 13)
+    assert.equal(done.usage.calls, 14) // 15 步 - 真人 2 席 + 暂停中止后重试 1 次
   } finally { await cleanup(f) }
 })
 

@@ -1,39 +1,23 @@
-# Logs
-logs
-*.log
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-pnpm-debug.log*
-lerna-debug.log*
-
-node_modules
-dist
-dist-ssr
-*.local
-
-# Private local accounts, sessions and provider credentials
+node_modules/
+dist/
 data/
-
-# Build / self-check process artifacts
-verification-shots
-
-# Editor directories and files
-.vscode/*
-!.vscode/extensions.json
-.idea
-.DS_Store
-*.suo
-*.ntvs*
-*.njsproj
-*.sln
-*.sw?
-
-# Local build cleanup history
-.game-build-files.json
-
 .env
 .env.*
-.prd-audit/
+!.env.example
+*.log
+verification-shots/
 .commons-key
 commons-db.json*
+.DS_Store
+*.local
+coverage/
+.game-build-files.json
+*.pem
+*.key
+*.crt
+playwright-report/
+test-results/
+Thumbs.db
+.idea/
+*.swp
+*~

@@ -1,0 +1,48 @@
+/* 合作模式：创建/加入页 + 房间大厅/队内频道/结算徽章。沿用全局深色变量。 */
+.coop-grid{display:grid;grid-template-columns:1.6fr 1fr;gap:16px;align-items:start}
+.coop-card{padding:20px;display:grid;gap:12px}
+.coop-card h2{margin:0;display:flex;align-items:center;gap:8px;font-size:18px}
+.coop-difficulties{display:grid;gap:8px}
+.coop-difficulties button{text-align:left;padding:10px 12px;background:#10181a;border:1px solid var(--line);border-radius:6px;color:inherit;cursor:pointer;display:grid;gap:3px}
+.coop-difficulties button.selected{border-color:var(--acid);background:#16211a}
+.coop-difficulties small{color:var(--dim);line-height:1.5}
+.coop-note{color:var(--dim);font-size:12px;line-height:1.6;display:flex;gap:6px;align-items:flex-start;margin:0}
+.coop-submit{justify-content:center}
+.coop-rules{border-top:1px solid var(--line);padding-top:10px;font-size:13px;color:var(--dim);line-height:1.7}
+.coop-rules h3{color:inherit;margin:0 0 6px;font-size:14px}
+.coop-rules ul{margin:0 0 8px;padding-left:18px}
+.coop-panel{padding:16px 18px;margin:14px 0;display:grid;gap:12px}
+.coop-panel-head{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.coop-panel-head h3{margin:0;display:flex;gap:8px;align-items:center}
+.coop-code{font:700 20px/1 Consolas,monospace;letter-spacing:3px;color:var(--acid)}
+.coop-seats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.coop-seat{border:1px solid var(--line);border-radius:8px;padding:12px;display:grid;gap:6px;background:#10181a}
+.coop-seat.mine{border-color:var(--acid)}
+.coop-seat.robot{opacity:.85}
+.coop-seat b{display:flex;justify-content:space-between;align-items:center}
+.coop-seat small{color:var(--dim);line-height:1.5}
+.coop-seat .row{display:flex;gap:6px;flex-wrap:wrap}
+.coop-members{display:grid;gap:6px}
+.coop-member{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;border-top:1px solid var(--line);padding-top:8px;font-size:13px}
+.coop-member .row{display:flex;gap:6px;flex-wrap:wrap}
+.coop-chat{display:grid;gap:10px}
+.coop-chat-list{display:grid;gap:8px;max-height:280px;overflow:auto}
+.coop-chat-msg{background:#10181a;border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:13px;line-height:1.6}
+.coop-chat-msg small{color:var(--dim)}
+.coop-chat-form{display:flex;gap:8px}
+.coop-chat-form input{flex:1;min-width:0}
+.coop-countdown{font:700 18px Consolas,monospace;color:var(--acid)}
+.coop-countdown.urgent{color:#f76b15}
+.coop-badges{display:flex;flex-wrap:wrap;gap:10px}
+.coop-badge{border:1px solid #6b5a1e;background:#211c0d;border-radius:8px;padding:10px 14px;display:grid;gap:2px}
+.coop-badge b{color:#ffd43b;display:flex;gap:6px;align-items:center}
+.coop-badge small{color:var(--dim)}
+.expand-row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;font-size:13px}
+.speech-outline{margin-top:8px;border-left:3px solid var(--line);padding-left:10px;color:var(--dim);font-size:13px;line-height:1.6}
+.paste-flag{color:#f76b15;font-size:12px}
+@media (max-width:820px){
+  .coop-grid{grid-template-columns:1fr}
+  .coop-seats{grid-template-columns:1fr 1fr}
+  .coop-chat-form{flex-direction:column}
+  .coop-chat-form .btn{justify-content:center}
+}

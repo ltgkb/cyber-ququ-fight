@@ -4,8 +4,20 @@ const sleep = (ms, signal) => new Promise((resolve, reject) => {
   const timer = setTimeout(resolve, ms)
   signal?.addEventListener('abort', () => { clearTimeout(timer); reject(new DOMException('Aborted', 'AbortError')) }, { once: true })
 })
+function sanitize(value, depth = 0) {
+  if (typeof value === 'string') return value.slice(0, 2000)
+  if (typeof value === 'number') return Number.isFinite(value) ? value : 0
+  if (Array.isArray(value)) return depth > 4 ? [] : value.slice(0, 50).map(v => sanitize(v, depth + 1))
+  if (value && typeof value === 'object') {
+    if (depth > 4) return {}
+    return Object.fromEntries(Object.entries(value).slice(0, 50)
+      .filter(([k]) => !['__proto__', 'constructor', 'prototype'].includes(k))
+      .map(([k, v]) => [k.slice(0, 60), sanitize(v, depth + 1)]))
+  }
+  return value
+}
 const parse = (text, label = '结构化输出') => {
-  try { return JSON.parse(String(text).replace(/^```(?:json)?\s*|\s*```$/g, '').trim()) }
+  try { return sanitize(JSON.parse(String(text).replace(/^```(?:json)?\s*|\s*```$/g, '').trim())) }
   catch { const error = new Error(`${label}不是合法 JSON，可重试当前席位`); error.code = 'INVALID_STRUCTURED_OUTPUT'; error.retryable = true; throw error }
 }
 const clip = (value, max = 300) => String(value || '').replace(/\s+/g, ' ').slice(0, max)

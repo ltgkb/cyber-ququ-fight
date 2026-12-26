@@ -14,8 +14,8 @@ export default defineConfig(async ({ command }) => {
     base: '/',
     clearScreen: false,
     plugins,
-    server: { fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/data/**', '**/.commons-key', '**/commons-db.json*'] }, host: '0.0.0.0', port: 7100 },
-    preview: { host: '0.0.0.0', port: 7100 },
+    server: { fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/data/**', '**/.commons-key', '**/commons-db.json*'] }, host: process.env.HOST || '127.0.0.1', port: 7100 },
+    preview: { host: process.env.HOST || '127.0.0.1', port: 7100 },
     resolve: { alias: { "@": path.resolve(__dirname, "./src") } },
   }
 })

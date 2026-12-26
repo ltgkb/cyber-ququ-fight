@@ -12,8 +12,8 @@ async function setup(t, spectators = 2) {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'commons-ring-'))
   const core = await new Core(dir).init()
   t.after(async () => { await core.writeQueue; await rm(dir,{recursive:true,force:true}) })
-  const a = (await core.setup('作者甲','abc123')).user.id
-  const join = async name => (await core.join(name,'abc123',(await core.invite(a)).code)).user.id
+  const a = (await core.setup('作者甲','abc1234567')).user.id
+  const join = async name => (await core.join(name,'abc1234567',(await core.invite(a)).code)).user.id
   const b = await join('作者乙'), c = spectators ? await join('观众丙') : null, e = spectators > 1 ? await join('观众丁') : null
   let now = Date.UTC(2026,0,1)
   const clock = () => now, advance = ms => { now += ms }

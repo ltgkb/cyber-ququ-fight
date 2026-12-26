@@ -24,7 +24,7 @@ export function Toast({ toast, onClose }: { toast: { message: string; tone: stri
   return <div className={`toast ${toast.tone}`} role="status">{toast.tone === 'error' ? <AlertTriangle size={18} /> : <CheckCircle2 size={18} />}<span>{toast.message}</span><button onClick={onClose} aria-label="关闭提示"><X size={15} /></button></div>
 }
 export function Status({ value }: { value: string }) {
-  const labels: Record<string, string> = { ready: '就绪', running: '运行中', waiting: '等待真人', paused: '已暂停', completed: '已完成', failed: '异常', cancelled: '已终止', ready_connection: '可用', untested: '未测试', error: '连接异常' }
+  const labels: Record<string, string> = { ready: '就绪', lobby: '合作大厅', running: '运行中', waiting: '等待真人', paused: '已暂停', completed: '已完成', failed: '异常', cancelled: '已终止', ready_connection: '可用', untested: '未测试', error: '连接异常' }
   return <span className={`status status-${value}`}><i />{labels[value] || value}</span>
 }
 export function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {

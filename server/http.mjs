@@ -2,25 +2,54 @@ import { Duels } from './duels.mjs'
 import { Core, HttpError } from './core.mjs'
 import { Runtime } from './runtime.mjs'
 import { testProvider } from './providers.mjs'
+import { SECURITY_HEADERS, createRateLimiter } from './security.mjs'
+
+export { SECURITY_HEADERS, createRateLimiter }
 
 const json = (res, status, data, headers = {}) => {
-  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...headers })
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...SECURITY_HEADERS, ...headers })
   res.end(JSON.stringify(data))
 }
-const parseCookies = req => Object.fromEntries(String(req.headers.cookie || '').split(';').map(v => v.trim().split('=').map(decodeURIComponent)).filter(v => v.length === 2))
+const parseCookies = req => Object.fromEntries(String(req.headers.cookie || '').split(';')
+  .map(v => { const i = v.indexOf('='); if (i < 0) return null
+    try { return [v.slice(0, i).trim(), decodeURIComponent(v.slice(i + 1).trim())] } catch { return null } })
+  .filter(v => v && v[0]))
 async function body(req) {
-  let text = ''
-  req.setEncoding('utf8')
-  for await (const chunk of req) { text += chunk; if (text.length > 1_000_000) throw new HttpError(413, 'BODY_TOO_LARGE', '请求内容超过 1 MB') }
+  const chunks = []
+  let bytes = 0
+  for await (const chunk of req) {
+    bytes += chunk.length
+    if (bytes > 1_000_000) throw new HttpError(413, 'BODY_TOO_LARGE', '请求内容超过 1 MB')
+    chunks.push(chunk)
+  }
+  const text = Buffer.concat(chunks).toString('utf8')
   if (!text) return {}
-  try { return JSON.parse(text) } catch { throw new HttpError(400, 'INVALID_JSON', '请求 JSON 格式不正确') }
+  let parsed
+  try { parsed = JSON.parse(text) } catch { throw new HttpError(400, 'INVALID_JSON', '请求 JSON 格式不正确') }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
+    throw new HttpError(400, 'INVALID_JSON', '请求内容必须是 JSON 对象')
+  return parsed
 }
-function setCookie(token, clear = false) {
-  return `commons_session=${clear ? '' : encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${clear ? 0 : 2592000}`
+function setCookie(req, token, clear = false) {
+  const secure = process.env.AI_COMMONS_COOKIE_SECURE === '1' ||
+    String(req?.headers['x-forwarded-proto'] || '').split(',')[0].trim() === 'https'
+  return `commons_session=${clear ? '' : encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Strict${secure ? '; Secure' : ''}; Max-Age=${clear ? 0 : 2592000}`
 }
 function download(res, name, exported) {
-  res.writeHead(200, { 'Content-Type': `${exported.type}; charset=utf-8`, 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(name)}.${exported.extension}`, 'X-Content-Type-Options': 'nosniff' })
+  res.writeHead(200, { 'Content-Type': `${exported.type}; charset=utf-8`, 'Cache-Control': 'no-store',
+    'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(name)}.${exported.extension}`, ...SECURITY_HEADERS })
   res.end(exported.content)
+}
+// Rate limits (per process; self-hosted single instance by design).
+const authLimiter = createRateLimiter({ limit: 30, windowMs: 5 * 60000 })
+const mcpLimiter = createRateLimiter({ limit: 120, windowMs: 60000 })
+const providerTestLimiter = createRateLimiter({ limit: 10, windowMs: 60000 })
+const writeLimiter = createRateLimiter({ limit: 300, windowMs: 60000 })
+const cricketLimiter = createRateLimiter({ limit: 30, windowMs: 60000 })
+const promptLimiter = createRateLimiter({ limit: 30, windowMs: 60000 })
+const clientIp = req => req.socket?.remoteAddress || 'unknown'
+function requireRate(limiter, key, message = '请求过于频繁，请稍后再试') {
+  if (!limiter.hit(key)) throw new HttpError(429, 'RATE_LIMITED', message, true)
 }
 
 export async function handleApi(core, runtime, req, res) {
@@ -30,10 +59,12 @@ export async function handleApi(core, runtime, req, res) {
     if (method === 'OPTIONS') return json(res, 204, {})
     if (pathname === '/api/health') return json(res, 200, { ok: true, name: 'AI Commons', version: '0.3.0' })
     if (!['GET', 'HEAD'].includes(method) && req.headers.origin) {
-      const origin = new URL(req.headers.origin)
+      let origin
+      try { origin = new URL(req.headers.origin) } catch { throw new HttpError(403, 'ORIGIN_REJECTED', '跨站请求已拒绝') }
       if (origin.host !== req.headers.host) throw new HttpError(403, 'ORIGIN_REJECTED', '跨站请求已拒绝')
     }
     if (pathname.startsWith('/api/mcp/external/')) {
+      requireRate(mcpLimiter, `mcp:${clientIp(req)}`)
       const token = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '')
       const grant = core.grantForToken(token)
       if (!grant) throw new HttpError(401, 'GRANT_UNAUTHORIZED', '外部授权无效或已撤销')
@@ -57,24 +88,37 @@ export async function handleApi(core, runtime, req, res) {
       return json(res, 200, { needsSetup: core.needsSetup(), user })
     }
     if (pathname === '/api/auth/setup' && method === 'POST') {
+      requireRate(authLimiter, `auth:setup:${clientIp(req)}`)
       const input = await body(req), result = await core.setup(input.name, input.password)
-      return json(res, 201, result.user, { 'Set-Cookie': setCookie(result.token) })
+      return json(res, 201, result.user, { 'Set-Cookie': setCookie(req, result.token) })
     }
     if (pathname === '/api/auth/join' && method === 'POST') {
+      requireRate(authLimiter, `auth:join:${clientIp(req)}`)
       const input = await body(req), result = await core.join(input.name, input.password, input.code)
-      return json(res, 201, result.user, { 'Set-Cookie': setCookie(result.token) })
+      return json(res, 201, result.user, { 'Set-Cookie': setCookie(req, result.token) })
     }
     if (pathname === '/api/auth/login' && method === 'POST') {
+      requireRate(authLimiter, `auth:login:${clientIp(req)}`)
       const input = await body(req), result = await core.login(input.name, input.password)
-      return json(res, 200, result.user, { 'Set-Cookie': setCookie(result.token) })
+      return json(res, 200, result.user, { 'Set-Cookie': setCookie(req, result.token) })
     }
     if (pathname === '/api/auth/logout' && method === 'POST') {
       await core.logout(parseCookies(req).commons_session)
-      return json(res, 200, { ok: true }, { 'Set-Cookie': setCookie('', true) })
+      return json(res, 200, { ok: true }, { 'Set-Cookie': setCookie(req, '', true) })
     }
     const user = core.userForToken(parseCookies(req).commons_session)
     if (!user) throw new HttpError(401, 'UNAUTHORIZED', '请先登录')
+    if (!['GET', 'HEAD'].includes(method)) requireRate(writeLimiter, `write:${user.id}`)
     const input = ['POST', 'PUT', 'PATCH'].includes(method) ? await body(req) : {}
+    if (pathname === '/api/auth/logout-all' && method === 'POST') {
+      await core.logoutAll(user.id)
+      return json(res, 200, { ok: true }, { 'Set-Cookie': setCookie(req, '', true) })
+    }
+    if (pathname === '/api/auth/change-password' && method === 'POST') {
+      requireRate(authLimiter, `auth:change:${user.id}`)
+      const result = await core.changePassword(user.id, input.currentPassword, input.newPassword)
+      return json(res, 200, result.user, { 'Set-Cookie': setCookie(req, result.token) })
+    }
 
     if (pathname.startsWith('/api/duels') || ['/api/community/inbox','/api/community/unread'].includes(pathname)) {
       const arena = new Duels(core)
@@ -84,13 +128,42 @@ export async function handleApi(core, runtime, req, res) {
       if (route && !route[2] && method === 'GET') return json(res,200,arena.view(user.id,route[1]))
       if (route?.[2] && method === 'POST') return json(res,200,await arena.act(user.id,route[1],route[2],input))
     }
+    let match
     if (pathname === '/api/bootstrap' && method === 'GET') {
-      return json(res, 200, { user, connections: core.connections(user.id), scenes: core.scenes(user.id), runs: core.runs(user.id), projects: core.projects(user.id), publications: core.publications(user.id), grants: core.grants(user.id) })
+      const crickets = core.cricketsView(user.id)
+      return json(res, 200, { user, connections: core.connections(user.id), scenes: core.scenes(user.id), runs: core.runs(user.id), projects: core.projects(user.id), publications: core.publications(user.id), grants: core.grants(user.id), crickets: crickets.crickets, cricketRanking: crickets.ranking, promptBook: core.promptBook(user.id), achievements: core.achievementsFor(user.id), hostedSettings: core.hostedSettingsView(user.id) })
     }
+    if (pathname === '/api/prompts' && method === 'GET') return json(res, 200, core.promptBook(user.id))
+    match = pathname.match(/^\/api\/prompts\/([a-z]+)$/)
+    if (match && method === 'PUT') {
+      requireRate(promptLimiter, `prompt:${user.id}`, '提示词保存太频繁，请稍后再试')
+      return json(res, 200, await core.updatePrompt(user.id, match[1], input.text, input.plan))
+    }
+    if (match && method === 'DELETE') {
+      requireRate(promptLimiter, `prompt:${user.id}`, '提示词保存太频繁，请稍后再试')
+      return json(res, 200, await core.resetPrompt(user.id, match[1], url.searchParams.get('plan') || undefined))
+    }
+    if (pathname === '/api/crickets' && method === 'GET') return json(res, 200, core.cricketsView(user.id))
+    if (pathname === '/api/hosted-settings' && method === 'GET') return json(res, 200, core.hostedSettingsView(user.id))
+    if (pathname === '/api/hosted-settings' && method === 'PUT') return json(res, 200, await core.updateHostedSettings(user.id, input))
+    if (pathname === '/api/crickets' && method === 'POST') {
+      requireRate(cricketLimiter, `cricket:${user.id}`, '领养/改名太频繁，请稍后再试')
+      return json(res, 201, await core.createCricket(user.id, input))
+    }
+    match = pathname.match(/^\/api\/crickets\/([^/]+)\/restore$/)
+    if (match && method === 'POST') return json(res, 200, await core.restoreCricket(user.id, match[1]))
+    match = pathname.match(/^\/api\/crickets\/([^/]+)$/)
+    if (match && method === 'GET') return json(res, 200, core.cricketView(user.id, match[1]))
+    if (match && method === 'PATCH') {
+      requireRate(cricketLimiter, `cricket:${user.id}`, '领养/改名太频繁，请稍后再试')
+      return json(res, 200, await core.updateCricket(user.id, match[1], input))
+    }
+    if (match && method === 'DELETE') return json(res, 200, await core.deleteCricket(user.id, match[1]))
     if (pathname === '/api/connections' && method === 'GET') return json(res, 200, core.connections(user.id))
     if (pathname === '/api/connections' && method === 'POST') return json(res, 201, await core.addConnection(user.id, input))
-    let match = pathname.match(/^\/api\/connections\/([^/]+)\/test$/)
+    match = pathname.match(/^\/api\/connections\/([^/]+)\/test$/)
     if (match && method === 'POST') {
+      requireRate(providerTestLimiter, `ptest:${user.id}`)
       const connection = core.providerConnection(user.id, match[1])
       try { const message = await testProvider(connection); return json(res, 200, { connection: await core.markConnectionTest(user.id, connection.id, true), message }) }
       catch (error) { await core.markConnectionTest(user.id, connection.id, false, error.message); throw error }
@@ -145,6 +218,23 @@ export async function handleApi(core, runtime, req, res) {
 
     if (pathname === '/api/runs' && method === 'GET') return json(res, 200, core.runs(user.id))
     if (pathname === '/api/runs' && method === 'POST') return json(res, 201, await core.createRun(user.id, input))
+    // 合作模式：凭邀请码加入、席位认领/指派、踢人/转让、开赛、队内频道、强制推进。
+    if (pathname === '/api/coop/join' && method === 'POST') return json(res, 200, await core.joinCoop(user.id, input.code))
+    if (pathname === '/api/coop/preview' && method === 'POST') return json(res, 200, core.coopPreview(input.code))
+    match = pathname.match(/^\/api\/runs\/([^/]+)\/coop\/(claim|release|assign|kick|transfer|leave|start|force-advance|chat)$/)
+    if (match && method === 'GET' && match[2] === 'chat') return json(res, 200, core.coopChat(user.id, match[1]))
+    if (match && method === 'POST') {
+      const [, runId, action] = match
+      if (action === 'claim') return json(res, 200, await core.claimCoopSeat(user.id, runId, input.seat))
+      if (action === 'release') return json(res, 200, await core.releaseCoopSeat(user.id, runId))
+      if (action === 'assign') return json(res, 200, await core.assignCoopSeat(user.id, runId, input.seat, input))
+      if (action === 'kick') return json(res, 200, await runtime.kickCoop(user.id, runId, input.userId))
+      if (action === 'transfer') return json(res, 200, await core.transferCoopHost(user.id, runId, input.userId))
+      if (action === 'leave') return json(res, 200, await core.leaveCoop(user.id, runId))
+      if (action === 'start') return json(res, 200, await runtime.startCoop(user.id, runId))
+      if (action === 'force-advance') return json(res, 200, await runtime.forceAdvanceCoop(user.id, runId))
+      if (action === 'chat') return json(res, 201, await core.postCoopChat(user.id, runId, input.text))
+    }
     match = pathname.match(/^\/api\/runs\/([^/]+)$/)
     if (match && method === 'GET') return json(res, 200, core.runView(user.id, match[1]))
     match = pathname.match(/^\/api\/runs\/([^/]+)\/start$/)
@@ -203,7 +293,7 @@ export async function handleApi(core, runtime, req, res) {
   } catch (error) {
     const status = error instanceof HttpError ? error.status : 500
     if (status === 500) console.error('[api]', error)
-    return json(res, status, { error: { code: error.code || 'INTERNAL_ERROR', message: error instanceof HttpError ? error.message : '服务端发生未预期错误', retryable: Boolean(error.retryable) } })
+    return json(res, status, { error: { code: error instanceof HttpError ? error.code : 'INTERNAL_ERROR', message: error instanceof HttpError ? error.message : '服务端发生未预期错误', retryable: Boolean(error.retryable) } })
   }
 }
 
