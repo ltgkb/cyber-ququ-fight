@@ -2,6 +2,9 @@ import { randomUUID } from 'node:crypto'
 import { fail } from './core.mjs'
 
 const day = 86400000
+const dailyLimit = 12
+const requiredVotes = members => Math.min(3, Math.max(1, members - 3))
+const countsForRanking = d => d.status === 'finished' && d.result?.ranked
 const sideAt = turn => turn % 2 === 0 ? 'pro' : 'con'
 const players = d => [d.pro, d.con].filter(Boolean)
 const samePair = (a,b) => a.pro === b.pro && a.con === b.con || a.pro === b.con && a.con === b.pro
@@ -38,19 +41,23 @@ export class Duels {
     this.close(d, 'finished', at)
     const pro = d.votes.filter(v => v.side === 'pro').length, con = d.votes.length - pro
     const winner = pro === con ? 'draw' : pro > con ? 'pro' : 'con'
-    const repeated = this.db.duels.some(other => other !== d && other.result?.ranked && samePair(d,other)
-      && Math.floor(other.endedAt / day) === Math.floor(at / day))
-    const minVotes = Math.min(3, Math.max(1, this.db.users.length - 3))
-    const enoughVotes = d.votes.length >= minVotes
-    const todayPoints = uid => this.db.duels.filter(o => o !== d && o.result?.ranked &&
+    const today = this.db.duels.filter(o => o !== d && countsForRanking(o) &&
       Math.floor(o.endedAt / day) === Math.floor(at / day))
-      .reduce((sum, o) => sum + (o.pro === uid ? o.result.proPoints : o.con === uid ? o.result.conPoints : 0), 0)
-    const dailyCapped = todayPoints(d.pro) >= 12 || todayPoints(d.con) >= 12
-    const ranked = enoughVotes && !repeated && !dailyCapped
-    const points = side => !ranked ? 0 : winner === side ? 3 : winner === 'draw' ? 1 : 0
+    const repeated = today.some(other => samePair(d, other))
+    const minVotes = d.minVotes ?? requiredVotes(this.db.users.length)
+    const enoughVotes = d.votes.length >= minVotes
+    const ranked = enoughVotes && !repeated
+    const points = side => {
+      if (!ranked) return 0
+      const uid = d[side]
+      const earned = today.reduce((sum, o) => sum +
+        (o.pro === uid ? o.result.proPoints : o.con === uid ? o.result.conPoints : 0), 0)
+      const base = winner === side ? 3 : winner === 'draw' ? 1 : 0
+      return Math.min(base, Math.max(0, dailyLimit - earned))
+    }
     const highlights = [0,1,2].map(round => d.votes.filter(v => v.round === round).length)
     d.result = { pro, con, winner, ranked, highlights, proPoints: points('pro'), conPoints: points('con'),
-      reason: !d.votes.length ? '无人投票' : !enoughVotes ? `投票人数不足 ${minVotes} 人，不计分` : repeated ? '今日同组已计分' : dailyCapped ? '今日积分已达上限' : '' }
+      reason: !d.votes.length ? '无人投票' : !enoughVotes ? `投票人数不足 ${minVotes} 人，不计分` : repeated ? '今日同组已计分' : '' }
     this.broadcast(d, 'duelResult')
   }
   async sweep() {
@@ -120,6 +127,7 @@ export class Duels {
       d.speeches.push({side,text,at:time})
       if (d.speeches.length === 6) {
         d.status = 'voting'
+        d.minVotes = requiredVotes(this.db.users.length)
         d.deadline = time + d.minutes * 60000
         this.broadcast(d,'duelVoting')
       } else {
@@ -159,7 +167,7 @@ export class Duels {
     }
     const scores = new Map()
     for (const d of visible) {
-      if (!d.result?.ranked) continue
+      if (!countsForRanking(d)) continue
       for (const side of ['pro','con']) {
         const userId = d[side]
         const row = scores.get(userId) || { userId, name:names.get(userId), points:0, wins:0, draws:0, games:0 }

@@ -60,6 +60,7 @@ function parseEvaluation(text, run) {
 export class Runtime {
   constructor(core, options = {}) {
     this.core = core; this.timers = new Map(); this.humanTimers = new Map(); this.reminderTimers = new Map(); this.active = new Map(); this.tokens = new Map()
+    this.submissions = new Map()
     this.tickDelay = options.tickDelay ?? 650; this.mockDelay = options.mockDelay ?? 350; this.disposed = false
   }
   assertCapacity(userId, exceptRunId) {
@@ -290,7 +291,25 @@ export class Runtime {
   }
   async afterHumanSubmit(userId, runId, input) {
     const run = this.core.run(userId, runId)
-    const beforeTurn = run.turnIndex
+    const key = String(input.idempotencyKey ?? '').trim().slice(0, 100)
+    const scoped = key && `${userId}:${key}`
+    if (scoped && run.processedKeys.includes(scoped)) return this.core.runView(userId, runId)
+    const turn = run.turnIndex
+    const slot = `${runId}:${turn}`
+    const pending = this.submissions.get(slot)
+    if (pending) {
+      if (scoped && scoped === pending.scoped) return pending.promise
+      fail(409, 'SUBMIT_IN_PROGRESS', '本回合发言正在提交，请稍候')
+    }
+    const promise = this.commitHumanTurn(userId, run, turn, input)
+    this.submissions.set(slot, { scoped, promise })
+    try { return await promise }
+    finally { this.submissions.delete(slot) }
+  }
+  async commitHumanTurn(userId, run, beforeTurn, input) {
+    const runId = run.id
+    const timer = this.humanTimers.get(runId)
+    const reminder = this.reminderTimers.get(runId)
     let view
     if (input.expand) {
       // AI 辅助梯度：合作简单/普通可扩写，地狱档无辅助、原文直交，扩写请求服务端拒绝。
@@ -298,8 +317,6 @@ export class Runtime {
       // 异步托管蛐蛐对战没有扩写环节：蛐蛐直接按提示词生成，接口层拒绝托管局扩写。
       if (!run.participants.some(p => p.kind === 'human'))
         fail(400, 'EXPAND_NOT_AVAILABLE', '托管局没有 AI 扩写环节，蛐蛐直接按提示词生成发言')
-      const key = String(input.idempotencyKey || '').slice(0, 100)
-      if (key && run.processedKeys.includes(`${userId}:${key}`)) return this.core.runView(userId, runId)
       const step = run.schedule[run.turnIndex]
       const participant = run.participants.find(p => p.seat === step?.seat)
       if (run.status !== 'waiting' || participant?.kind !== 'human') fail(409, 'NOT_YOUR_TURN', '当前不是该真人席位的发言阶段')
@@ -315,14 +332,19 @@ export class Runtime {
       const output = await expandSpeech(connection, run, participant, step, points, { mockDelay: this.mockDelay })
       run.usage.inputTokens += output.usage?.inputTokens || 0
       run.usage.outputTokens += output.usage?.outputTokens || 0
+      if (run.turnIndex !== beforeTurn || run.status !== 'waiting')
+        fail(409, 'TURN_CHANGED', '扩写期间回合已变化，请刷新')
       view = await this.core.submitHumanSpeech(userId, runId,
         { text: output.text, idempotencyKey: input.idempotencyKey, pasteChars: input.pasteChars },
         { source: 'ai-expanded', originalText: points, skipDeadlineCheck: true })
     } else {
       view = await this.core.submitHumanSpeech(userId, runId, input)
     }
-    clearTimeout(this.humanTimers.get(runId)); clearTimeout(this.reminderTimers.get(runId))
-    if (this.core.run(userId, runId).turnIndex !== beforeTurn) this.schedule(runId, 0)
+    if (run.turnIndex === beforeTurn + 1) {
+      clearTimeout(timer)
+      clearTimeout(reminder)
+      if (run.status === 'running') this.schedule(runId, 0)
+    }
     return view
   }
   async afterHumanPass(userId, runId) {
