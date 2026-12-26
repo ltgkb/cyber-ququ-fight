@@ -309,3 +309,41 @@ test('托管挑战方买单：未开启拒绝、挑战方无连接/预算不足�
     assert.equal(f.core.hostedStatusFor(f.host.id).remainingMatches, 0)
   } finally { await cleanup(f) }
 })
+
+test('同回合并发扩写只扣一次预算，冲突提交不覆盖发言', async () => {
+  const f = await fixture()
+  try {
+    const { id } = await f.core.createRun(f.host.id, { mode: 'coop', topic: TOPIC, difficulty: 'normal' })
+    const run = f.core.run(f.host.id, id)
+    await f.runtime.startCoop(f.host.id, id)
+    await waitFor(() => run.status === 'waiting')
+    f.runtime.schedule = () => {} // 隔离后续机器人调用
+    const calls = run.usage.calls
+    const send = key => f.runtime.afterHumanSubmit(f.host.id, id, { text: '成本低', expand: true, idempotencyKey: key })
+    const results = await Promise.allSettled([send('x'), send(' x '), send('y')])
+    assert.equal(run.usage.calls, calls + 1)
+    assert.deepEqual(results.map(r => r.status), ['fulfilled', 'fulfilled', 'rejected'])
+    assert.equal(results[2].reason.code, 'SUBMIT_IN_PROGRESS')
+    assert.equal(run.events.filter(e => e.type === 'speech').length, 1)
+  } finally { await cleanup(f) }
+})
+
+test('上轮原文重试不会取消下一位真人的超时代打', async () => {
+  const f = await fixture()
+  try {
+    const { id, coop } = await f.core.createRun(f.host.id, { mode: 'coop', topic: TOPIC, difficulty: 'normal', turnTimeoutSec: 1 })
+    const guest = await f.addUser('队友甲')
+    await f.core.joinCoop(guest.id, coop.code)
+    await f.core.claimCoopSeat(guest.id, id, 'pro2')
+    await f.runtime.startCoop(f.host.id, id)
+    const run = f.core.run(f.host.id, id)
+    await waitFor(() => run.status === 'waiting')
+    const send = () => f.runtime.afterHumanSubmit(f.host.id, id, { text: '原文', idempotencyKey: 'retry' })
+    await send()
+    await waitFor(() => run.waiting?.seat === 'pro2')
+    const turn = run.turnIndex
+    await send()
+    await waitFor(() => run.turnIndex > turn, 3000)
+    assert.ok(run.events.some(e => e.type === 'coop.timeout'))
+  } finally { await cleanup(f) }
+})

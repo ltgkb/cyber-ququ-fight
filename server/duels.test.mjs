@@ -122,3 +122,42 @@ test('无人围观到期后保留复盘，不给任何一方积分',async t=>{
   assert.equal(arena.view(a,id).speeches.length,6)
   assert.deepEqual(arena.view(a).ranking,[])
 })
+
+test('跨越日上限时截断积分，封顶不影响另一方', () => {
+  const db = { users: Array.from('abcdefghijk', id => ({id,name:id})), duels: [], notifications: [] }
+  const arena = new Duels({db})
+  function play(con, draw = false) {
+    const votes = Array.from(draw ? 'hijk' : 'hij', (uid,i) => ({uid, side: draw && i >= 2 ? 'con' : 'pro'}))
+    const d = {pro:'a', con, status:'voting', speeches:[], votes}
+    db.duels.push(d)
+    arena.finish(d, day)
+    return d.result
+  }
+  for (const con of 'bcd') play(con)
+  play('e', true)
+  assert.equal(play('f').proPoints, 2)
+  assert.equal(play('g', true).conPoints, 1)
+  assert.equal(arena.view('a').ranking[0].points, 12)
+})
+
+test('下架后同组可重新计分', async t => {
+  const {arena,a,c,e,debate} = await setup(t)
+  async function win() {
+    const id = await debate()
+    for (const uid of [c,e]) await arena.act(uid,id,'vote',{side:'pro'})
+    return id
+  }
+  await arena.act(a,await win(),'remove')
+  assert.equal(arena.view(a,await win()).result.proPoints,3)
+})
+
+test('投票期间新增成员不改变本场最低票数', async t => {
+  const {core,arena,a,c,debate,advance} = await setup(t)
+  const id = await debate()
+  assert.equal(arena.view(a,id).minVotes,1)
+  await core.join('新观众','abc1234567',(await core.invite(a)).code)
+  await arena.act(c,id,'vote',{side:'pro'})
+  advance(600000)
+  await arena.sweep()
+  assert.equal(arena.view(a,id).result.proPoints,3)
+})

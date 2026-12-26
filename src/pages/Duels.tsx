@@ -11,7 +11,7 @@ type Side = 'pro' | 'con'
 type Result = { highlights: number[]; pro: number; con: number; winner: Side | 'draw'; ranked: boolean; reason: string; proPoints: number; conPoints: number }
 type Match = {
   id: string; topic: string; status: string; pro: string; con?: string; proName: string; conName?: string
-  invitee?: string; turns: number; voteCount: number; myVote?: Side; minutes: number; deadline?: number
+  invitee?: string; turns: number; voteCount: number; minVotes?: number; myVote?: Side; minutes: number; deadline?: number
   createdAt: number; endedAt?: number; result?: Result
 }
 type Detail = Match & { speeches: {side: Side; text: string; at: number}[]; notes: Partial<Record<Side,string>> }
@@ -22,7 +22,7 @@ const rounds = ['立论','反驳','结辩']
 const sides = ['pro','con'] as const
 const labels = { pro:'正方', con:'反方' }
 const stamp = (ms:number) => new Date(ms).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false})
-const rules = '应战和每次发言限时 24 小时，超时终止。六次发言后，观众每人一票，投出后不可改。全员投完或到期结算。胜 3 分、平 1 分、负 0 分，无票不计分。每对选手每天仅首场有效赛果计分，按 UTC 日期计算。'
+const rules = '应战和每次发言限时 24 小时，超时终止。六次发言后，观众每人一票，投出后不可改。全员投完或到期结算。胜 3 分、平 1 分、负 0 分，投票开始时按成员总数固定最低票数，4 人及以下需 1 票，5 人需 2 票，6 人及以上需 3 票。按 UTC 结算日，同组每天仅首场达标且未下架的比赛计分。每人每天最多 12 分，封顶不影响对手。'
 const involved = (d:Match, uid:string) => [d.pro,d.con,d.invitee].includes(uid)
 const current = (d:Match) => d.turns % 2 ? 'con' : 'pro'
 const active = (d:Match) => ['open','live','voting'].includes(d.status)
@@ -200,6 +200,7 @@ function Room({id}:{id:string}) {
         <div className="duel-line"><strong className={'duel-'+s.side}>{labels[s.side]} · {s.side==='pro'?d.proName:d.conName}</strong><small>{stamp(s.at)}</small></div><p>{s.text}</p>
       </article>)}</div>
     </section>)}
+    {voting && d.minVotes != null && <p>本场至少需要 {d.minVotes} 票才计分，已收到 {d.voteCount} 票。</p>}
     {voting && !side && !d.myVote && <section className="duel-stage" id="vote">
       <h2>哪一方更有说服力？</h2><p>每人一票，投出后不可更改。结算前不展示双方票数。</p>
       <Field label="最有说服力的回合（选填）"><select value={round} onChange={e=>setRound(e.target.value)}>
